@@ -1,8 +1,8 @@
-# Kiri-no-Mori Shrine (霧の森神社) — Seven-Region Open World (Phase 4)
+# Kiri-no-Mori Shrine (霧の森神社) — Detailed Seven-Region Open World (Phase 5)
 
-A free-roaming 3D Japanese mountain-to-sea open world built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — featuring **7 coherent geographical regions** across a **`64 km²` playable world** framed by a **`256 km²` hierarchical surrounding landscape** (architected for future `1,024 km²` expansion) at 60 FPS on integrated laptop GPUs.
+A free-roaming 3D Japanese mountain-to-sea open world built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — featuring **7 richly detailed, walkable regions** with enterable furnished buildings, castle ruins, cliff temples, harbor piers, moored boats, hidden caves & gardens, and walkable arched river bridges across a **`64 km²` playable world** framed by a **`256 km²` hierarchical surrounding landscape** at 60 FPS on integrated laptop GPUs.
 
-> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–4 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
+> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–5 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
 
 ## Architecture & Features
 
@@ -56,5 +56,6 @@ npm start            # Preview production build
 1. **Phase 1 (Complete)**: Modular PlayCanvas TypeScript architecture, strict typing + Vitest, adaptive resolution governor, resource registry, diagnostics HUD, and core shrine parity.
 2. **Phase 2 (Complete)**: Active `128 m` chunk streaming (`4/16/64 km²`), fixed-capacity GPU object pooling, Web Worker terrain/vegetation generation, floating-origin rebasing, distant horizon ring, static mesh batching, streamed spatial-hash collision, and accurate triangle diagnostics.
 3. **Phase 3 (Complete)**: Seamless cross-LOD skirted terrain, 5 biomes, mountain trails, rivers, waterfalls, natural ponds, restored core landmarks & pagodas, modular Japanese asset builders, and foliage wind animation.
-4. **Phase 4 (Complete — Current)**: Unified 7-region `WorldManifest`, coherent mountain-to-sea geography, Lake Kagami & Shio-no-Ura coastline, connected spline roads/rivers/bridges, `256 km²` hierarchical macro-terrain, lazy-streamed handcrafted districts, and `1,024 km²`-ready boundary architecture.
-5. **Phase 5+**: In-world transit (Lake Ferry, Alpine Ropeway, Shrine Bell fast-travel), dynamic weather/seasons, pooled wildlife & NPCs, Vite code-splitting, and final pre-merge review.
+4. **Phase 4 (Complete)**: Unified 7-region `WorldManifest`, coherent mountain-to-sea geography, Lake Kagami & Shio-no-Ura coastline, connected spline roads/rivers/bridges, `256 km²` hierarchical macro-terrain, lazy-streamed handcrafted districts, and `1,024 km²`-ready boundary architecture.
+5. **Phase 5 (Complete — Current)**: Detailed non-repetitive settlements across all 7 regions, enterable furnished buildings with open doorways, walkable arched river bridges, elevated castle stairs/keep/piers, hidden caves/gardens/ruins, moored traditional boats, regional viewpoints, and floating-origin-safe static district batching.
+6. **Phase 6+**: In-world transit (Lake Ferry, Alpine Ropeway, Shrine Bell fast-travel), dynamic weather/seasons, pooled wildlife & NPCs, Vite code-splitting, and final pre-merge review.

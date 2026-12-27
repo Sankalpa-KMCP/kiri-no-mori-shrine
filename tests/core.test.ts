@@ -13,7 +13,9 @@ import {
   getSurfaceType,
   getTerrainHeight,
   getWalkHeight,
+  getWalkableZoneCount,
   registerWalkableZone,
+  removeWalkableZones,
 } from '../src/world/TerrainMath';
 import { SpatialHashGrid } from '../src/world/SpatialHash';
 import {
@@ -40,6 +42,7 @@ import {
   LAKE_CENTER_X,
   LAKE_CENTER_Z,
   LAKE_WATER_LEVEL,
+  REGIONAL_VIEWPOINTS,
   SEA_LEVEL,
   SEVEN_REGION_MANIFEST,
   getRegionAt,
@@ -102,17 +105,25 @@ describe('TerrainMath', () => {
     }
   });
 
-  it('honors registered elevated walkable zones', () => {
-    registerWalkableZone({
-      minX: -5,
-      maxX: 5,
-      minZ: -35,
-      maxZ: -28,
-      getY: () => COURTYARD_Y + 1.2,
-      surface: 'wood',
-    });
+  it('honors owner-keyed elevated walkable zones and evicts them cleanly on unmount', () => {
+    registerWalkableZone(
+      {
+        minX: -5,
+        maxX: 5,
+        minZ: -35,
+        maxZ: -28,
+        getY: () => COURTYARD_Y + 1.2,
+        surface: 'wood',
+      },
+      'district:test_shrine'
+    );
+    expect(getWalkableZoneCount()).toBe(1);
     expect(getWalkHeight(0, -31)).toBeCloseTo(COURTYARD_Y + 1.2, 4);
     expect(getSurfaceType(0, -31)).toBe('wood');
+
+    removeWalkableZones('district:test_shrine');
+    expect(getWalkableZoneCount()).toBe(0);
+    expect(getWalkHeight(0, -31)).toBeCloseTo(getTerrainHeight(0, -31), 4);
   });
 });
 
@@ -294,9 +305,10 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
     expect(lakeWaterY).toBeLessThan(LAKE_WATER_LEVEL);
     expect(isletY).toBeGreaterThan(LAKE_WATER_LEVEL + 2.0);
 
-    // Connected road/river network yields deterministic bridge crossings
+    // Connected road/river network yields deterministic bridge crossings & 7 regional viewpoints
     const bridges = getBridgeCrossings();
     expect(bridges.length).toBeGreaterThanOrEqual(3);
+    expect(Object.keys(REGIONAL_VIEWPOINTS).length).toBe(7);
   });
 });
 
