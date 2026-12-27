@@ -263,6 +263,19 @@ export function getWalkHeight(x: number, z: number): number {
   return bestY;
 }
 
+/**
+ * Returns the active water surface elevation at (x, z) if the coordinate lies over
+ * the Core Koi Pond, Lake Kagami, a carved mountain river/pond, or the Shio-no-Ura Sea,
+ * or null if on dry land.
+ */
+export function getWaterSurfaceAt(x: number, z: number): number | null {
+  if (getPondMask(x, z) > 0.12) return WATER_LEVEL;
+  if (getLakeKagamiMask(x, z) > 0.08) return LAKE_WATER_LEVEL;
+  if (getCoastalSeaMask(x, z) > 0.08) return SEA_LEVEL;
+  if (getOuterRiverMask(x, z) > 0.14 || getOuterPondMask(x, z) > 0.14) return OUTER_WATER_LEVEL;
+  return null;
+}
+
 export function getSurfaceType(x: number, z: number): SurfaceType {
   if (getBridgeDeckHeight(x, z) !== null) return 'wood';
   for (let i = 0; i < walkableZones.length; i++) {

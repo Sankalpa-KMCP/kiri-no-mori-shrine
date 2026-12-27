@@ -2,15 +2,11 @@ import type * as pc from 'playcanvas';
 import { CameraMode, SurfaceType, Vec3Like, Viewpoint, ViewpointId } from '../types';
 import { SpatialHashGrid } from '../world/SpatialHash';
 import {
-  BRIDGE_HALF_WIDTH,
-  BRIDGE_Z_NORTH,
-  BRIDGE_Z_SOUTH,
   COURTYARD_Y,
-  WATER_LEVEL,
-  getPondMask,
   getSurfaceType,
   getTerrainHeight,
   getWalkHeight,
+  getWaterSurfaceAt,
 } from '../world/TerrainMath';
 import { clamp } from '../utils/Noise';
 
@@ -86,7 +82,14 @@ export class PlayerController {
   private worldHalfBounds = 3992;
   private readonly eyeHeight = 1.72;
   private readonly playerRadius = 0.45;
+  private readonly gravity = 22.0;
+  private readonly jumpSpeed = 7.6;
   private currentFootY = 0;
+  private grounded = true;
+  private swimming = false;
+  private underwater = false;
+  private activeWaterY: number | null = null;
+  private jumpQueued = false;
   private bobTimer = 0;
   private lastBobSign = 1;
 
@@ -139,11 +142,17 @@ export class PlayerController {
     this.pos.x = clamp(wx, -lim, lim);
     this.pos.z = clamp(wz, -lim, lim);
     const groundY = getWalkHeight(this.pos.x, this.pos.z);
-    this.currentFootY = groundY;
-    this.pos.y = wy !== undefined ? Math.max(groundY + 0.6, wy) : groundY + this.eyeHeight;
+    const waterY = getWaterSurfaceAt(this.pos.x, this.pos.z);
+    const surfaceY = waterY !== null && groundY < waterY - 0.85 ? waterY - 1.15 : groundY;
+    this.currentFootY = wy !== undefined ? Math.max(groundY, wy - this.eyeHeight) : surfaceY;
+    this.pos.y = wy !== undefined ? Math.max(groundY + 0.6, wy) : this.currentFootY + this.eyeHeight;
     this.vel.x = 0;
     this.vel.y = 0;
     this.vel.z = 0;
+    this.activeWaterY = waterY;
+    this.swimming = waterY !== null && this.currentFootY < waterY - 0.85;
+    this.underwater = waterY !== null && this.pos.y < waterY - 0.05;
+    this.grounded = !this.swimming && this.currentFootY <= groundY + 0.08;
     this.applyTransform();
   }
 
@@ -155,12 +164,43 @@ export class PlayerController {
     return this.mode;
   }
 
+  isGrounded(): boolean {
+    return this.grounded;
+  }
+
+  isSwimming(): boolean {
+    return this.swimming;
+  }
+
+  isUnderwater(): boolean {
+    return this.underwater;
+  }
+
+  getActiveWaterY(): number | null {
+    return this.activeWaterY;
+  }
+
+  jump(): boolean {
+    if (this.mode !== 'walk') return false;
+    if (this.grounded || (this.swimming && !this.underwater)) {
+      this.vel.y = this.swimming ? 5.2 : this.jumpSpeed;
+      this.grounded = false;
+      this.jumpQueued = false;
+      return true;
+    }
+    return false;
+  }
+
   setMode(mode: CameraMode): void {
     if (this.mode === mode) return;
     this.mode = mode;
     if (mode === 'walk') {
       this.currentFootY = getWalkHeight(this.pos.x, this.pos.z);
       this.pos.y = this.currentFootY + this.eyeHeight;
+      this.vel.y = 0;
+      this.grounded = true;
+      this.swimming = false;
+      this.underwater = false;
       this.applyTransform();
     }
     this.callbacks.onModeChange?.(mode);
@@ -391,6 +431,8 @@ export class PlayerController {
     const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualSprint;
 
     if (this.mode === 'fly') {
+      this.grounded = false;
+      this.swimming = false;
       const spd = sprint ? 32.0 : 12.0;
       const fx = -Math.sin(this.yaw) * Math.cos(this.pitch);
       const fy = Math.sin(this.pitch);
@@ -407,13 +449,24 @@ export class PlayerController {
 
       this.pos.x = clamp(this.pos.x + this.vel.x * cDt, -this.worldHalfBounds, this.worldHalfBounds);
       this.pos.z = clamp(this.pos.z + this.vel.z * cDt, -this.worldHalfBounds, this.worldHalfBounds);
-      const minY = Math.max(getWalkHeight(this.pos.x, this.pos.z), WATER_LEVEL) + 0.6;
+      const minY = getWalkHeight(this.pos.x, this.pos.z) + 0.45;
       this.pos.y = clamp(this.pos.y + this.vel.y * cDt, minY, 140);
+      const waterY = getWaterSurfaceAt(this.pos.x, this.pos.z);
+      this.activeWaterY = waterY;
+      this.underwater = waterY !== null && this.pos.y < waterY - 0.05;
       this.applyTransform();
       return;
     }
 
-    const walkSpd = sprint ? 7.8 : 4.5;
+    // Walk / Jump / Swim / Dive physics
+    const groundY = getWalkHeight(this.pos.x, this.pos.z);
+    const curWaterY = getWaterSurfaceAt(this.pos.x, this.pos.z);
+    this.activeWaterY = curWaterY;
+    // Enter swimming when deep enough in water (and not standing on a bridge/pier above water)
+    const inDeepWater = curWaterY !== null && groundY < curWaterY - 0.85 && this.currentFootY < curWaterY - 0.8;
+    this.swimming = inDeepWater;
+
+    const moveSpd = this.swimming ? (sprint ? 5.6 : 3.6) : (sprint ? 7.8 : 4.5);
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw);
@@ -422,54 +475,91 @@ export class PlayerController {
     let wz = fz * fwdIn + rz * rightIn;
     const mag = Math.hypot(wx, wz);
     if (mag > 0.001) {
-      const s = (walkSpd * Math.min(1, mag)) / mag;
+      const s = (moveSpd * Math.min(1, mag)) / mag;
       wx *= s;
       wz *= s;
     }
 
-    const k = 1 - Math.exp(-10 * cDt);
+    const k = 1 - Math.exp(-(this.swimming ? 6 : 10) * cDt);
     this.vel.x += (wx - this.vel.x) * k;
     this.vel.z += (wz - this.vel.z) * k;
 
     let nx = clamp(this.pos.x + this.vel.x * cDt, -this.worldHalfBounds, this.worldHalfBounds);
     let nz = clamp(this.pos.z + this.vel.z * cDt, -this.worldHalfBounds, this.worldHalfBounds);
 
-    const onBridge =
-      nz >= BRIDGE_Z_NORTH - 0.6 &&
-      nz <= BRIDGE_Z_SOUTH + 0.6 &&
-      Math.abs(nx) <= BRIDGE_HALF_WIDTH - 0.1;
-
-    if (!onBridge && getPondMask(nx, nz) > 0.12) {
-      if (getPondMask(this.pos.x, nz) <= 0.12) nx = this.pos.x;
-      else if (getPondMask(nx, this.pos.z) <= 0.12) nz = this.pos.z;
-      else { nx = this.pos.x; nz = this.pos.z; }
-    }
-
     const resolved = this.spatialHash.resolveHorizontal(nx, nz, this.playerRadius);
     nx = resolved.x;
     nz = resolved.z;
 
     const targetFootY = getWalkHeight(nx, nz);
-    this.currentFootY += (targetFootY - this.currentFootY) * (1 - Math.exp(-14 * cDt));
+    const nextWaterY = getWaterSurfaceAt(nx, nz);
+    this.activeWaterY = nextWaterY;
 
-    const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
     let bobOffset = 0;
-    if (horizSpeed > 0.35) {
-      this.bobTimer += cDt * (sprint ? 11.5 : 8.2);
-      const s = Math.sin(this.bobTimer);
-      bobOffset = s * (sprint ? 0.065 : 0.042);
-      const cosSign = Math.cos(this.bobTimer) >= 0 ? 1 : -1;
-      if (cosSign !== this.lastBobSign && s < -0.5) {
-        this.callbacks.onFootstep?.(getSurfaceType(nx, nz));
+
+    if (this.swimming && nextWaterY !== null) {
+      // Swimming & Diving vertical physics (Space = swim up / surface, Ctrl/Q = dive)
+      const surfaceFootY = nextWaterY - 1.18;
+      const targetVy = upIn !== 0 ? upIn * 4.2 : (surfaceFootY - this.currentFootY) * 2.2;
+      this.vel.y += (targetVy - this.vel.y) * (1 - Math.exp(-5.5 * cDt));
+      this.currentFootY += this.vel.y * cDt;
+      // Keep above riverbed / seafloor and allow surfacing gently
+      const minBedY = targetFootY + 0.1;
+      if (this.currentFootY < minBedY) {
+        this.currentFootY = minBedY;
+        if (this.vel.y < 0) this.vel.y = 0;
       }
-      this.lastBobSign = cosSign;
+      if (this.currentFootY > nextWaterY - 0.65 && upIn <= 0) {
+        this.currentFootY = nextWaterY - 0.65;
+        if (this.vel.y > 0) this.vel.y = 0;
+      }
+      this.grounded = false;
     } else {
-      this.bobTimer = 0;
+      // Grounded / Jumping / Gravity vertical physics
+      if ((upIn > 0.5 || this.jumpQueued) && this.grounded) {
+        this.vel.y = this.jumpSpeed;
+        this.grounded = false;
+        this.jumpQueued = false;
+      }
+      if (!this.grounded || this.currentFootY > targetFootY + 0.45) {
+        this.vel.y -= this.gravity * cDt;
+        this.currentFootY += this.vel.y * cDt;
+        if (this.currentFootY <= targetFootY) {
+          this.currentFootY = targetFootY;
+          this.vel.y = 0;
+          this.grounded = true;
+        } else {
+          this.grounded = false;
+        }
+      } else {
+        // Smooth reliable ground following across stairs, bridges, and ramps
+        this.currentFootY += (targetFootY - this.currentFootY) * (1 - Math.exp(-18 * cDt));
+        if (Math.abs(targetFootY - this.currentFootY) < 0.04) {
+          this.currentFootY = targetFootY;
+        }
+        this.vel.y = 0;
+        this.grounded = true;
+      }
+
+      const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
+      if (this.grounded && horizSpeed > 0.35) {
+        this.bobTimer += cDt * (sprint ? 11.5 : 8.2);
+        const s = Math.sin(this.bobTimer);
+        bobOffset = s * (sprint ? 0.065 : 0.042);
+        const cosSign = Math.cos(this.bobTimer) >= 0 ? 1 : -1;
+        if (cosSign !== this.lastBobSign && s < -0.5) {
+          this.callbacks.onFootstep?.(getSurfaceType(nx, nz));
+        }
+        this.lastBobSign = cosSign;
+      } else {
+        this.bobTimer = 0;
+      }
     }
 
     this.pos.x = nx;
     this.pos.y = this.currentFootY + this.eyeHeight + bobOffset;
     this.pos.z = nz;
+    this.underwater = nextWaterY !== null && this.pos.y < nextWaterY - 0.05;
     this.applyTransform();
   }
 }

@@ -132,6 +132,8 @@ export class AtmosphereSystem {
   private currentTod: TimeOfDay = 'golden';
   private cur: AtmosphereState;
   private target: AtmosphereState;
+  private underwater = false;
+  private underwaterBlend = 0;
 
   constructor(
     private readonly app: pc.Application,
@@ -261,28 +263,45 @@ export class AtmosphereSystem {
     }
   }
 
+  setUnderwater(underwater: boolean): void {
+    this.underwater = underwater;
+  }
+
   private applyImmediate(): void {
     const c = this.cur;
+    const uw = this.underwaterBlend;
     this.sunEntity.setEulerAngles(...c.sunEuler);
     if (this.sunEntity.light) {
-      this.sunEntity.light.color = new pc.Color(...c.sunColor);
-      this.sunEntity.light.intensity = c.sunIntensity;
+      this.sunEntity.light.color = new pc.Color(
+        lerp(c.sunColor[0], 0.32, uw),
+        lerp(c.sunColor[1], 0.72, uw),
+        lerp(c.sunColor[2], 0.78, uw)
+      );
+      this.sunEntity.light.intensity = lerp(c.sunIntensity, 0.55, uw);
     }
-    this.app.scene.ambientLight = new pc.Color(...c.ambient);
-    this.app.scene.fog.color = new pc.Color(...c.fogColor);
-    this.app.scene.fog.density = c.fogDensity;
+    this.app.scene.ambientLight = new pc.Color(
+      lerp(c.ambient[0], 0.14, uw),
+      lerp(c.ambient[1], 0.38, uw),
+      lerp(c.ambient[2], 0.44, uw)
+    );
+    const fogR = lerp(c.fogColor[0], 0.06, uw);
+    const fogG = lerp(c.fogColor[1], 0.26, uw);
+    const fogB = lerp(c.fogColor[2], 0.30, uw);
+    this.app.scene.fog.color = new pc.Color(fogR, fogG, fogB);
+    this.app.scene.fog.density = lerp(c.fogDensity, 0.055, uw);
     if (this.cameraEntity.camera) {
-      this.cameraEntity.camera.clearColor = new pc.Color(c.fogColor[0], c.fogColor[1], c.fogColor[2], 1);
+      this.cameraEntity.camera.clearColor = new pc.Color(fogR, fogG, fogB, 1);
     }
-    const showRays = c.godRayOpacity > 0.01;
+    const showRays = c.godRayOpacity > 0.01 && uw < 0.5;
     this.rayMat.emissive.set(...c.godRayColor);
-    this.rayMat.opacity = c.godRayOpacity * 0.2;
+    this.rayMat.opacity = c.godRayOpacity * 0.22 * (1 - uw);
     this.rayMat.update();
     for (const r of this.rayEntities) r.enabled = showRays;
   }
 
   update(dt: number, camPos: Vec3Like): void {
     const b = Math.min(1, dt * 2.4);
+    this.underwaterBlend = lerp(this.underwaterBlend, this.underwater ? 1 : 0, Math.min(1, dt * 9.0));
     const c = this.cur;
     const t = this.target;
 
