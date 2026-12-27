@@ -1,8 +1,8 @@
-# Kiri-no-Mori Shrine (霧の森神社) — PlayCanvas Streaming Engine (Phase 2)
+# Kiri-no-Mori Shrine (霧の森神社) — PlayCanvas Open World (Phase 3)
 
-A free-roaming 3D Japanese mountain shrine and massive procedural open-world engine built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — supporting **4, 16, and 64 km²** streamed worlds at 60 FPS on integrated laptop GPUs.
+A free-roaming 3D Japanese mountain shrine and massive procedural open-world engine built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — supporting **4, 16, and 64 km²** streamed multi-biome worlds at 60 FPS on integrated laptop GPUs.
 
-> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–2 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
+> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–3 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
 
 ## Architecture & Features
 
@@ -18,6 +18,11 @@ A free-roaming 3D Japanese mountain shrine and massive procedural open-world eng
   - **Static Mesh Batching**: Core shrine architecture and stone lanterns are batched via PlayCanvas's `BatchManager` (cutting shrine draw calls from `846` to `~218–265`).
   - **`AdaptiveQualityGovernor`**: EMA frame-time resolution scaling (`0.65×–1.0×`) with 60 Hz VSync-aware hysteresis, cooldown, and occlusion-spike filtering (`?adaptive=0` locks native `1.0×`).
   - **`DiagnosticsTracker` & `ResourceRegistry`**: Live FPS, avg/p95 frame times, per-frame draw calls, active scene triangle count (accounting for hardware instancing), JS heap, colliders, GPU resource counts, and streaming stats (toggle with `P` or `?diag=1`).
+- **Multi-Biome Open World & Restored Landmarks (`src/world/Biomes.ts`, `ModularAssets.ts`, `RestoredLandmarks.ts`)**:
+  - **Seamless Cross-LOD Terrain Stitching**: `4.5 m` extruded vertical perimeter skirts along all 4 chunk edges eliminate `LOD0↔LOD1` and `LOD1↔LOD2` T-junction sky cracks.
+  - **Five Biomes**: `shrine_sanctuary`, `cedar_forest`, `bamboo_valley` (instanced bamboo culms & foliage), `maple_grove`, and snow-dusted `alpine_peaks`.
+  - **Mountain Trails, Rivers, Waterfalls & Ponds**: Sinuous pilgrimage trails with wayside vermilion Torii gates, carved river valleys, natural ponds, and animated cliff waterfalls.
+  - **Restored Core Shrine Landmarks**: Three-Tiered Vermilion Pagoda (`Sanjū-no-tō`), Ancient Sacred Cedar (`Go-Shimboku`), Summit Overlook Deck & Rear Staircase, Roofed `Chozuya` purification pavilion, `Ema` prayer plaque rack, `Komainu` guardian lions, `Inari` fox sub-shrine grove, Hillside Viewing Teahouse, `Monzen-machi` Mountain Village (Matcha Teahouse, Omamori Shop, Mountain Onsen, Village Well), and Eastern Cliff Waterfall.
 - **Core Shrine Sanctuary, Controls & Audio**:
   - Original Kiri-no-Mori Shrine preserved with full visual/functional parity: Misty Dawn / Golden Hour / Twilight presets, Grand Torii + `霧の森神社` plaque, 14 Senbon Torii, 60-step staircase, arched vermilion bridge, koi pond + 12 koi, 18 carved lanterns + 4-light pool, alpha-cutout maples & bamboo groves, enterable Haiden pavilion with interactive sliding doors (`E`), Walk/Fly modes (`F`), 5 viewpoints (`1`–`5`), mobile 360° joystick, and Web Audio ambient soundscape (`M`).
 
@@ -44,6 +49,6 @@ npm start            # Preview production build
 ## Phased Roadmap
 
 1. **Phase 1 (Complete)**: Modular PlayCanvas TypeScript architecture, strict typing + Vitest, adaptive resolution governor, resource registry, diagnostics HUD, and core shrine parity.
-2. **Phase 2 (Complete — Current)**: Active `128 m` chunk streaming (`4/16/64 km²`), fixed-capacity GPU object pooling, Web Worker terrain/vegetation generation, floating-origin rebasing, distant horizon ring, static mesh batching, streamed spatial-hash collision, and accurate triangle diagnostics.
-3. **Phase 3**: Procedural multi-biome landmarks (`Chozuya`, `Pagoda`, mountain trails, waterfalls), custom vertex wind shaders, and dynamic weather/seasons.
+2. **Phase 2 (Complete)**: Active `128 m` chunk streaming (`4/16/64 km²`), fixed-capacity GPU object pooling, Web Worker terrain/vegetation generation, floating-origin rebasing, distant horizon ring, static mesh batching, streamed spatial-hash collision, and accurate triangle diagnostics.
+3. **Phase 3 (Complete — Current)**: Seamless cross-LOD skirted terrain, 5 biomes (cedar forest, bamboo valley, autumn maple grove, alpine peaks, shrine sanctuary), mountain trails, rivers, waterfalls, natural ponds, restored core landmarks & pagodas, modular Japanese asset builders, and foliage wind animation.
 4. **Phase 4**: Cross-browser & mobile device validation, bundle code-splitting, and final review before merging `feat/playcanvas-foundation` to `main`.

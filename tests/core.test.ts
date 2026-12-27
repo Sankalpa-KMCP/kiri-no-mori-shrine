@@ -22,11 +22,18 @@ import {
   createStreamingConfig,
 } from '../src/world/StreamingPlanner';
 import {
+  CHUNK_MAX_BAMBOO,
   CHUNK_MAX_BOULDERS,
   CHUNK_MAX_CEDARS,
   CHUNK_MAX_MAPLES,
   generateChunkData,
 } from '../src/world/ChunkGenerator';
+import {
+  OUTER_WATER_LEVEL,
+  getMountainTrailMask,
+  getOuterRiverMask,
+  sampleBiome,
+} from '../src/world/Biomes';
 import { AdaptiveQualityGovernor } from '../src/graphics/AdaptiveQuality';
 
 describe('Noise utilities', () => {
@@ -205,18 +212,50 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
     const lod1 = generateChunkData({ reqId: 2, key: '4,-3', cx: 4, cz: -3, lod: 1, cellSizeMeters: 128 });
     const lod2 = generateChunkData({ reqId: 3, key: '4,-3', cx: 4, cz: -3, lod: 2, cellSizeMeters: 128 });
 
-    expect(lod0.indices.length).toBe(24 * 24 * 6);
-    expect(lod1.indices.length).toBe(12 * 12 * 6);
-    expect(lod2.indices.length).toBe(6 * 6 * 6);
+    // Grid indices + 4 extruded perimeter skirts (segs * 4 * 6) for seamless cross-LOD stitching
+    expect(lod0.indices.length).toBe(24 * 24 * 6 + 24 * 4 * 6);
+    expect(lod1.indices.length).toBe(12 * 12 * 6 + 12 * 4 * 6);
+    expect(lod2.indices.length).toBe(6 * 6 * 6 + 6 * 4 * 6);
 
     expect(lod0.cedarCount).toBeLessThanOrEqual(CHUNK_MAX_CEDARS);
     expect(lod0.mapleCount).toBeLessThanOrEqual(CHUNK_MAX_MAPLES);
+    expect(lod0.bambooCount).toBeLessThanOrEqual(CHUNK_MAX_BAMBOO);
     expect(lod0.boulderCount).toBeLessThanOrEqual(CHUNK_MAX_BOULDERS);
     expect(lod0.colliderCount).toBeGreaterThan(0);
     expect(lod1.colliderCount).toBe(0);
     expect(lod2.colliderCount).toBe(0);
     expect(lod2.mapleCount).toBe(0);
     expect(lod2.boulderCount).toBe(0);
+  });
+
+  it('produces diverse mountain and forest biomes, trails, and carved rivers across 64 km²', () => {
+    const foundBiomes = new Set<string>();
+    let foundTrail = false;
+    let foundRiver = false;
+
+    for (let x = -2800; x <= 2800; x += 140) {
+      for (let z = -2800; z <= 2800; z += 140) {
+        const y = getTerrainHeight(x, z);
+        const b = sampleBiome(x, z, y);
+        foundBiomes.add(b.biome);
+        if (getMountainTrailMask(x, z) > 0.5) foundTrail = true;
+        if (getOuterRiverMask(x, z) > 0.5 && y < OUTER_WATER_LEVEL) foundRiver = true;
+      }
+    }
+
+    // Explicitly verify carved river channel along the eastern alpine river
+    const riverY = getTerrainHeight(352, 0);
+    if (getOuterRiverMask(352, 0) > 0.8 && riverY < OUTER_WATER_LEVEL) {
+      foundRiver = true;
+    }
+
+    expect(foundBiomes.has('shrine_sanctuary')).toBe(true);
+    expect(foundBiomes.has('cedar_forest')).toBe(true);
+    expect(foundBiomes.has('bamboo_valley')).toBe(true);
+    expect(foundBiomes.has('maple_grove')).toBe(true);
+    expect(foundBiomes.has('alpine_peaks')).toBe(true);
+    expect(foundTrail).toBe(true);
+    expect(foundRiver).toBe(true);
   });
 });
 
