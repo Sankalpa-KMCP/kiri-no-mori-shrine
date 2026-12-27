@@ -135,6 +135,7 @@ export class HUDController {
     this.collapsed = collapsed;
     this.hudEl.classList.toggle('collapsed', collapsed);
     this.restoreEl.classList.toggle('hidden', !collapsed);
+    document.getElementById('location-badge')?.classList.toggle('hidden', collapsed);
   }
 
   setPointerLocked(locked: boolean): void {

@@ -1024,9 +1024,9 @@ function buildHaidenPavilion(mats: {
   bellRim.position.set(0, suzuY, suzuZ);
   g.add(bellRim);
 
-  const ropeSegs = 9;
+  const ropeSegs = 6;
   for (let i = 0; i < ropeSegs; i++) {
-    const ry = suzuY - 0.25 - i * 0.14;
+    const ry = suzuY - 0.25 - i * 0.13;
     const isRed = i % 2 === 0;
     const strand = new THREE.Mesh(
       new THREE.TorusGeometry(0.065, 0.038, 6, 10),
@@ -1037,8 +1037,8 @@ function buildHaidenPavilion(mats: {
     strand.rotation.z = i * 0.6;
     g.add(strand);
   }
-  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.26, 10), vermilionMat);
-  tassel.position.set(0, suzuY - 0.25 - ropeSegs * 0.14 - 0.08, suzuZ + 0.02);
+  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.24, 10), vermilionMat);
+  tassel.position.set(0, suzuY - 0.25 - ropeSegs * 0.13 - 0.08, suzuZ + 0.02);
   g.add(tassel);
 
   // 7. Braided Shimenawa Rope & Zigzag White Paper Shide across front porch
@@ -1329,39 +1329,6 @@ function buildCourtyardDetails(
   gravelPlane.receiveShadow = true;
   g.add(gravelPlane);
 
-  // Small stone purification basin (Tsukubai) on the right side of the courtyard entrance
-  const basinGroup = new THREE.Group();
-  basinGroup.position.set(6.8, COURTYARD_Y, -21.0);
-
-  const stoneBasin = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.78, 0.85, 10), mossyGraniteMat);
-  stoneBasin.position.y = 0.35;
-  stoneBasin.castShadow = true;
-  stoneBasin.receiveShadow = true;
-  basinGroup.add(stoneBasin);
-
-  const basinWater = new THREE.Mesh(
-    new THREE.CircleGeometry(0.52, 16),
-    new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#2d524c'),
-      roughness: 0.08,
-      metalness: 0.35,
-    })
-  );
-  basinWater.rotation.x = -Math.PI / 2;
-  basinWater.position.y = 0.785;
-  basinGroup.add(basinWater);
-
-  // Bamboo water spout (kakehi)
-  const spoutPost = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 1.25, 8), cedarMat);
-  spoutPost.position.set(0.85, 0.58, 0);
-  spoutPost.castShadow = true;
-  basinGroup.add(spoutPost);
-
-  const spoutPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.75, 8), cedarMat);
-  spoutPipe.rotation.z = Math.PI / 2 + 0.14;
-  spoutPipe.position.set(0.55, 1.05, 0);
-  basinGroup.add(spoutPipe);
-
   // Low dark stone border curbs framing the top of the stairs
   for (const side of [-1, 1]) {
     const pillarStone = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.75, 0.55), darkStoneMat);
@@ -1371,6 +1338,5 @@ function buildCourtyardDetails(
     g.add(pillarStone);
   }
 
-  g.add(basinGroup);
   return g;
 }

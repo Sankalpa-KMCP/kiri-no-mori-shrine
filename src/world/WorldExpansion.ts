@@ -225,12 +225,13 @@ export function buildWorldExpansion(
     andon.position.set(0, 0.54, -2.5);
     bGroup.add(andon);
 
-    // Hanging indigo noren curtain above front entrance
+    // Hanging indigo noren curtain & welcoming entrance steps + chochin lanterns
     for (let n = -1; n <= 1; n++) {
       const noren = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.72), indigoClothMat);
       noren.position.set(n * 0.74, 2.62, 3.78);
       bGroup.add(noren);
     }
+    addEntrancePorchAndSteps(bGroup, 3.6, 2.5, 0.52, cedarMat, darkTimberMat, roofTileMat, warmGlowMat);
 
     group.add(bGroup);
     extraLightAnchors.push(new THREE.Vector3(bx, by + 2.3, bz));
@@ -295,6 +296,7 @@ export function buildWorldExpansion(
     const andon = createAndonLantern(darkTimberMat, warmGlowMat);
     andon.position.set(-2.9, 0.54, -2.0);
     bGroup.add(andon);
+    addEntrancePorchAndSteps(bGroup, 3.3, 2.4, 0.52, cedarMat, vermilionMat, roofTileMat, warmGlowMat);
 
     group.add(bGroup);
     extraLightAnchors.push(new THREE.Vector3(bx, by + 2.3, bz));
@@ -360,6 +362,7 @@ export function buildWorldExpansion(
     const andon = createAndonLantern(darkTimberMat, warmGlowMat);
     andon.position.set(3.2, 0.54, -2.2);
     bGroup.add(andon);
+    addEntrancePorchAndSteps(bGroup, 3.7, 2.4, 0.52, cedarMat, darkTimberMat, roofTileMat, warmGlowMat);
 
     group.add(bGroup);
     addSteamCluster(bx - 1.2, by + 1.4, bz, 3, 1.0);
@@ -494,6 +497,7 @@ export function buildWorldExpansion(
     const andon = createAndonLantern(darkTimberMat, warmGlowMat);
     andon.position.set(2.4, 0.54, -2.0);
     bGroup.add(desk, cushion, scroll, andon);
+    addEntrancePorchAndSteps(bGroup, 3.3, 2.3, 0.52, cedarMat, darkTimberMat, roofTileMat, warmGlowMat);
 
     group.add(bGroup);
     extraLightAnchors.push(new THREE.Vector3(bx, by + 2.2, bz));
@@ -596,6 +600,7 @@ export function buildWorldExpansion(
       andon.position.set(sx, 0.67, -2.2);
       bGroup.add(andon);
     }
+    addEntrancePorchAndSteps(bGroup, 3.8, 2.6, 0.65, cedarMat, darkTimberMat, roofTileMat, warmGlowMat);
 
     group.add(bGroup);
     extraLightAnchors.push(new THREE.Vector3(bx, by + 2.6, bz));
@@ -606,7 +611,7 @@ export function buildWorldExpansion(
     const zg = new THREE.Group();
     zg.position.set(56.0, ZEN_Y, 4.0);
 
-    // Low perimeter plaster wall with north entrance opening
+    // Low perimeter plaster wall with north entrance opening + accurate BoxColliders
     const addWall = (x: number, z: number, w: number, d: number) => {
       const wMesh = new THREE.Mesh(new THREE.BoxGeometry(w, 1.65, d), plasterMat);
       wMesh.position.set(x, 0.82, z);
@@ -615,6 +620,12 @@ export function buildWorldExpansion(
       const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.25, 0.22, d + 0.25), roofTileMat);
       cap.position.set(x, 1.72, z);
       zg.add(wMesh, cap);
+      boxColliders.push({
+        minX: 56.0 + x - w * 0.5,
+        maxX: 56.0 + x + w * 0.5,
+        minZ: 4.0 + z - d * 0.5,
+        maxZ: 4.0 + z + d * 0.5,
+      });
     };
     addWall(0, 7.2, 14.4, 0.35);
     addWall(-7.2, 0, 0.35, 14.4);
@@ -866,6 +877,47 @@ function createAndonLantern(frameMat: THREE.Material, glowMat: THREE.Material): 
   return g;
 }
 
+function addEntrancePorchAndSteps(
+  parent: THREE.Group,
+  frontWallZ: number,
+  doorWidth: number,
+  floorY: number,
+  stepMat: THREE.Material,
+  postMat: THREE.Material,
+  roofMat: THREE.Material,
+  glowMat: THREE.Material
+): void {
+  // Two solid entrance steps leading smoothly up to the doorway
+  for (let i = 0; i < 2; i++) {
+    const sy = ((i + 1) / 2) * floorY * 0.85;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(doorWidth + 0.5, 0.22, 0.58), stepMat);
+    step.position.set(0, sy - 0.1, frontWallZ + 1.05 - i * 0.52);
+    step.receiveShadow = true;
+    parent.add(step);
+  }
+
+  // Overhanging wooden entrance canopy (Hisashi) with twin slender columns & glowing Chōchin lanterns
+  const halfSpan = doorWidth * 0.5 + 0.45;
+  const canopyY = floorY + 2.55;
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(doorWidth + 1.4, 0.14, 1.45), roofMat);
+  canopy.position.set(0, canopyY, frontWallZ + 0.68);
+  canopy.rotation.x = 0.22;
+  canopy.castShadow = true;
+  parent.add(canopy);
+
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.095, canopyY - 0.1, 8), postMat);
+    post.position.set(side * halfSpan, (canopyY - 0.1) * 0.5, frontWallZ + 1.18);
+    post.castShadow = true;
+    parent.add(post);
+
+    const chochin = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), glowMat);
+    chochin.scale.set(0.85, 1.32, 0.85);
+    chochin.position.set(side * halfSpan, canopyY - 0.52, frontWallZ + 1.18);
+    parent.add(chochin);
+  }
+}
+
 function createPitchedRoof(
   width: number,
   depth: number,
@@ -879,12 +931,17 @@ function createPitchedRoof(
   const angle = Math.atan2(height, halfD);
 
   for (const side of [-1, 1]) {
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, slopeLen + 0.25), roofMat);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, slopeLen + 0.3), roofMat);
     panel.position.set(0, height * 0.5, side * halfD * 0.5);
     panel.rotation.x = side * angle;
     panel.castShadow = true;
     panel.receiveShadow = true;
     g.add(panel);
+
+    // Decorative underside eave fascia beam
+    const eaveBeam = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, 0.14, 0.14), gableMat);
+    eaveBeam.position.set(0, -0.02, side * (halfD - 0.12));
+    g.add(eaveBeam);
   }
 
   // Gable end triangles
@@ -901,10 +958,16 @@ function createPitchedRoof(
     g.add(gable);
   }
 
-  // Ridge beam
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(width + 0.35, 0.34, 0.36), roofMat);
+  // Ridge beam + decorative end tiles (Onigawara)
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(width + 0.4, 0.36, 0.38), roofMat);
   ridge.position.y = height + 0.08;
   g.add(ridge);
+
+  for (const side of [-1, 1]) {
+    const oni = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.52, 0.44), roofMat);
+    oni.position.set(side * (width * 0.5 + 0.18), height + 0.16, 0);
+    g.add(oni);
+  }
 
   return g;
 }

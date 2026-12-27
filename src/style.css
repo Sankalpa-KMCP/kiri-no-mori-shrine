@@ -113,6 +113,55 @@ body,
   z-index: 15;
 }
 
+#location-badge {
+  position: fixed;
+  top: 16px;
+  left: 18px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+  pointer-events: none;
+  z-index: 16;
+  transition: opacity 0.25s ease;
+}
+
+.loc-jp {
+  font-family: 'Noto Serif JP', Georgia, serif;
+  font-size: 0.66rem;
+  letter-spacing: 0.22em;
+  color: var(--gold-accent);
+  line-height: 1.2;
+}
+
+.loc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.loc-en {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  letter-spacing: 0.02em;
+}
+
+.loc-compass {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(208, 68, 46, 0.28);
+  border: 1px solid rgba(208, 68, 46, 0.5);
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: #fff;
+  min-width: 24px;
+  text-align: center;
+}
+
 #pointer-hint {
   position: fixed;
   bottom: 18px;

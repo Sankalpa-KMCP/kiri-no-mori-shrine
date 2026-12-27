@@ -263,7 +263,19 @@ export class ShrineSceneManager {
     this.animate();
   }
 
+  private readonly bellTowerPos = new THREE.Vector3(52.0, 19.5, -46.0);
+  private readonly locJpEl = document.getElementById('loc-jp');
+  private readonly locEnEl = document.getElementById('loc-en');
+  private readonly locCompassEl = document.getElementById('loc-compass');
+  private lastLocKey = '';
+  private readonly lookDirTmp = new THREE.Vector3();
+
   private toggleNearestDoor(): void {
+    // Check if near the Mountain Bell Tower (Bonshō) first
+    if (this.camera.position.distanceTo(this.bellTowerPos) < 6.8) {
+      this.audio.playTempleBell(true);
+      return;
+    }
     this.doorManager.toggleNearestDoor(this.camera.position, () => {
       this.audio.playDoorSlide();
     });
@@ -398,6 +410,11 @@ export class ShrineSceneManager {
 
   private updateDoorPrompt(): void {
     if (!this.doorPromptEl || !this.doorPromptLabelEl) return;
+    if (this.camera.position.distanceTo(this.bellTowerPos) < 6.8) {
+      this.doorPromptLabelEl.textContent = 'Ring Bonshō Temple Bell';
+      this.doorPromptEl.classList.remove('hidden');
+      return;
+    }
     const nearest = this.doorManager.getNearestDoor(this.camera.position, 4.8);
     if (nearest) {
       const action = nearest.door.isOpen ? 'Close' : 'Open';
@@ -405,6 +422,84 @@ export class ShrineSceneManager {
       this.doorPromptEl.classList.remove('hidden');
     } else {
       this.doorPromptEl.classList.add('hidden');
+    }
+  }
+
+  private updateLocationBadge(): void {
+    const p = this.camera.position;
+    let jp = '霧の森';
+    let en = 'Misty Cedar Forest';
+
+    if (p.z > 52) {
+      if (p.x < -9 && p.z > 63 && p.z < 73) {
+        jp = '茶屋';
+        en = 'Mountain Tea & Soba Inn';
+      } else if (p.x > 9 && p.z > 63 && p.z < 73) {
+        jp = '授与所';
+        en = 'Omamori & Calligraphy Shop';
+      } else if (p.x < -9 && p.z > 84 && p.z < 96) {
+        jp = '温泉屋';
+        en = 'Hinoki Cypress Bathhouse';
+      } else {
+        jp = '門前町';
+        en = 'Monzen-machi Shrine Village';
+      }
+    } else if (p.z < -88) {
+      jp = '雲上の本殿';
+      en = Math.abs(p.x) < 6.2 && p.z < -104 && p.z > -113 ? 'Inside Cloud-Peak Honden' : 'Cloud-Peak Inner Sanctuary';
+    } else if (p.z < -63) {
+      jp = '天空石段';
+      en = 'Alpine Sky-Staircase';
+    } else if (p.z < -45 && Math.abs(p.x) < 22) {
+      jp = '三重塔・御神木';
+      en = 'Summit Pagoda & Sacred Cedar';
+    } else if (p.x < -46 && p.z < 8) {
+      jp = '草庵';
+      en = "Zen Monk's Hermitage";
+    } else if (p.x < -42 && p.z >= 8) {
+      jp = '露天風呂';
+      en = 'Mountain Hot Springs';
+    } else if (p.x < -14 && p.z > 6 && p.z < 28) {
+      jp = '滝と茶屋';
+      en = 'Bamboo Waterfall & Teahouse';
+    } else if (p.x > 42 && p.z < -34) {
+      jp = '鐘楼';
+      en = 'Mountain Bell Tower';
+    } else if (p.x > 44 && p.z >= -34 && p.z < -10) {
+      jp = '宝物殿';
+      en = 'Sacred Treasure Hall';
+    } else if (p.x > 42 && p.z >= -10) {
+      jp = '枯山水';
+      en = 'Zen Dry Rock Garden';
+    } else if (p.x > 17 && p.z < -12 && p.z > -32) {
+      jp = '奥の院';
+      en = 'Inari Fox Sub-Shrine';
+    } else if (p.z < -16 && Math.abs(p.x) < 17) {
+      const insideHaiden = Math.abs(p.x) < 5.3 && p.z < -28.9 && p.z > -35.2;
+      jp = insideHaiden ? '拝殿内' : '拝殿・境内';
+      en = insideHaiden ? 'Inside Haiden Sanctuary' : 'Haiden Shrine Courtyard';
+    } else if (p.z < 14 && p.z >= -16 && Math.abs(p.x) < 10) {
+      jp = '千本鳥居';
+      en = 'Senbon Torii Staircase';
+    } else if (p.z >= 14 && p.z <= 29 && Math.abs(p.x) < 16) {
+      jp = '鯉の池・太鼓橋';
+      en = 'Koi Pond & Vermilion Bridge';
+    } else if (p.z > 29 && p.z <= 52 && Math.abs(p.x) < 16) {
+      jp = '大鳥居';
+      en = 'Grand Entrance Torii';
+    }
+
+    if (jp !== this.lastLocKey) {
+      this.lastLocKey = jp;
+      if (this.locJpEl) this.locJpEl.textContent = jp;
+      if (this.locEnEl) this.locEnEl.textContent = en;
+    }
+
+    if (this.locCompassEl) {
+      this.camera.getWorldDirection(this.lookDirTmp);
+      const deg = ((Math.atan2(this.lookDirTmp.x, -this.lookDirTmp.z) * 180) / Math.PI + 360) % 360;
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      this.locCompassEl.textContent = dirs[Math.round(deg / 45) % 8];
     }
   }
 
@@ -419,6 +514,7 @@ export class ShrineSceneManager {
       this.audio.playDoorSlide();
     });
     this.updateDoorPrompt();
+    this.updateLocationBadge();
 
     this.atmosphere.update(
       this.elapsedTime,
@@ -426,7 +522,8 @@ export class ShrineSceneManager {
       this.pond.waterUniforms,
       this.shrineGlowMaterials,
       this.shrineInteriorLight,
-      this.renderer
+      this.renderer,
+      this.camera.position
     );
 
     const state = this.atmosphere.getCurrentState();

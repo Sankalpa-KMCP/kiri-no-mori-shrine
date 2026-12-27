@@ -282,6 +282,7 @@ export class AtmosphereSystem {
   readonly fog: THREE.FogExp2;
 
   private readonly skyUniforms: Record<string, THREE.IUniform>;
+  private readonly skyDome: THREE.Mesh;
   private readonly mistUniformsList: Array<Record<string, THREE.IUniform>> = [];
   private readonly rayMeshes: THREE.Mesh[] = [];
   private readonly rayUniformsList: Array<Record<string, THREE.IUniform>> = [];
@@ -310,7 +311,7 @@ export class AtmosphereSystem {
       uStarIntensity: { value: initial.starIntensity },
       uTime: { value: 0 },
     };
-    const skyDome = new THREE.Mesh(
+    this.skyDome = new THREE.Mesh(
       new THREE.SphereGeometry(460, 32, 20),
       new THREE.ShaderMaterial({
         vertexShader: skyVertexShader,
@@ -320,16 +321,16 @@ export class AtmosphereSystem {
         depthWrite: false,
       })
     );
-    this.group.add(skyDome);
+    this.group.add(this.skyDome);
 
-    // 3. Directional Sun/Moon Light with High-Resolution Shadows
+    // 3. Directional Sun/Moon Light with High-Resolution Player-Following Shadows
     this.sunLight = new THREE.DirectionalLight(initial.sunColor, initial.sunIntensity);
-    this.sunLight.position.copy(initial.sunDir).multiplyScalar(115);
+    this.sunLight.position.copy(initial.sunDir).multiplyScalar(95);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 300;
-    const d = 112;
+    this.sunLight.shadow.camera.far = 220;
+    const d = 46;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -449,7 +450,8 @@ export class AtmosphereSystem {
     waterUniforms: Record<string, THREE.IUniform>,
     shrineGlowMaterials: THREE.MeshStandardMaterial[],
     shrineInteriorLight: THREE.PointLight,
-    renderer: THREE.WebGLRenderer
+    renderer: THREE.WebGLRenderer,
+    cameraPos?: THREE.Vector3
   ): void {
     const blend = Math.min(1, dt * 2.2);
     const c = this.currentPreset;
@@ -476,8 +478,21 @@ export class AtmosphereSystem {
     c.bloomStrength += (t.bloomStrength - c.bloomStrength) * blend;
     c.exposure += (t.exposure - c.exposure) * blend;
 
-    // Apply lights & fog
-    this.sunLight.position.copy(c.sunDir).multiplyScalar(75);
+    // Snap directional shadow focus to 1m grid near player so shadows stay razor-sharp without swimming
+    const snapX = cameraPos ? Math.round(cameraPos.x) : 0;
+    const snapY = cameraPos ? Math.round(cameraPos.y * 0.5) * 2 : 6;
+    const snapZ = cameraPos ? Math.round(cameraPos.z) : 0;
+    this.sunLight.target.position.set(snapX, snapY, snapZ);
+    this.sunLight.target.updateMatrixWorld();
+    this.sunLight.position
+      .copy(c.sunDir)
+      .multiplyScalar(95)
+      .add(this.sunLight.target.position);
+
+    if (cameraPos) {
+      this.skyDome.position.set(cameraPos.x, 0, cameraPos.z);
+    }
+
     this.sunLight.color.copy(c.sunColor);
     this.sunLight.intensity = c.sunIntensity;
     this.hemiLight.color.copy(c.hemiSky);

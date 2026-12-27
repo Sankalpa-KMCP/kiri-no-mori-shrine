@@ -247,4 +247,34 @@ export class AmbientAudio {
     src.start(now);
     src.stop(now + 0.34);
   }
+
+  playTempleBell(deep = true): void {
+    this.initIfNeeded();
+    if (!this.ctx || !this.masterGain) return;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    const now = this.ctx.currentTime;
+    const baseFreq = deep ? 112 : 392;
+    const partials = deep ? [1.0, 2.02, 2.76, 4.07] : [1.0, 2.38, 3.85];
+    const duration = deep ? 6.5 : 2.6;
+
+    partials.forEach((mult, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(baseFreq * mult, now);
+
+      const env = this.ctx.createGain();
+      const peak = (deep ? 0.16 : 0.1) / (idx + 1);
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.exponentialRampToValueAtTime(peak, now + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + duration / (1 + idx * 0.45));
+
+      osc.connect(env);
+      env.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + duration + 0.1);
+    });
+  }
 }

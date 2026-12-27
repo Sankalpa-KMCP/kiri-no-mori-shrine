@@ -16,6 +16,7 @@ import {
   getTerrainHeight,
   getWestTrailCenterZ,
   getWestTrailElevation,
+  registerWalkableZone,
 } from './Terrain';
 import { lerp, mulberry32 } from '../utils/Noise';
 
@@ -179,7 +180,51 @@ export function buildExpandedLandmarks(textures: TextureLibrary): ExpandedLandma
   teahouse.position.set(-21.5, TEAHOUSE_Y, 12.2);
   teahouse.rotation.y = 0.58; // Angled directly toward the waterfall & plunge pool
   group.add(teahouse);
-  circleColliders.push({ x: -21.5, z: 12.2, radius: 1.4 });
+  registerWalkableZone({
+    minX: -23.7,
+    maxX: -19.3,
+    minZ: 10.0,
+    maxZ: 14.4,
+    getY: () => TEAHOUSE_Y + 0.48,
+    surface: 'wood',
+  });
+  // Small corner pillar colliders so you can step right onto the teahouse deck
+  const thCos = Math.cos(0.58);
+  const thSin = Math.sin(0.58);
+  for (const sx of [-1.8, 1.8]) {
+    for (const sz of [-1.8, 1.8]) {
+      circleColliders.push({
+        x: -21.5 + sx * thCos + sz * thSin,
+        z: 12.2 - sx * thSin + sz * thCos,
+        radius: 0.22,
+      });
+    }
+  }
+
+  // Wooden Japanese trail signposts (Dōhyō) at key mountain trail intersections
+  const signposts: Array<{ x: number; z: number; rotY: number }> = [
+    { x: -3.2, z: 14.2, rotY: 0.35 },    // North bridge landing -> West Waterfall / North Shrine
+    { x: 13.5, z: -20.8, rotY: -0.25 },  // Courtyard east -> Inari Grove & Treasure Hall
+    { x: 9.8, z: -33.2, rotY: 0.2 },     // Courtyard rear -> Summit Pagoda & Cloud Honden
+    { x: -4.2, z: 48.2, rotY: 0.1 },     // Lower clearing -> South Shrine Village
+  ];
+  for (const sp of signposts) {
+    const sy = getTerrainHeight(sp.x, sp.z);
+    const post = new THREE.Group();
+    post.position.set(sp.x, sy, sp.z);
+    post.rotation.y = sp.rotY;
+    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.85, 0.14), darkTimberMat);
+    pole.position.y = 0.88;
+    pole.castShadow = true;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.28), roofTileMat);
+    cap.position.y = 1.84;
+    const board1 = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.22, 0.05), cedarMat);
+    board1.position.set(0.25, 1.5, 0.08);
+    const board2 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 0.05), cedarMat);
+    board2.position.set(-0.22, 1.2, -0.08);
+    post.add(pole, cap, board1, board2);
+    group.add(post);
+  }
 
   // =========================================================================
   // 5. EAST INARI FOX SUB-SHRINE (Oku-no-In), KITSUNE STATUES & EMA WALL
