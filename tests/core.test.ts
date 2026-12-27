@@ -14,6 +14,7 @@ import {
   getTerrainHeight,
   getWalkHeight,
   getWalkableZoneCount,
+  getWaterSurfaceAt,
   registerWalkableZone,
   removeWalkableZones,
 } from '../src/world/TerrainMath';
@@ -309,6 +310,12 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
     const bridges = getBridgeCrossings();
     expect(bridges.length).toBeGreaterThanOrEqual(3);
     expect(Object.keys(REGIONAL_VIEWPOINTS).length).toBe(7);
+
+    // Water surface detection works across Koi Pond, Lake Kagami, rivers, and Shio-no-Ura Sea
+    expect(getWaterSurfaceAt(2.4, 22.0)).toBeCloseTo(WATER_LEVEL, 3);
+    expect(getWaterSurfaceAt(LAKE_CENTER_X + 260, LAKE_CENTER_Z)).toBeCloseTo(LAKE_WATER_LEVEL, 3);
+    expect(getWaterSurfaceAt(1400, 3600)).toBeCloseTo(SEA_LEVEL, 3);
+    expect(getWaterSurfaceAt(0, -28)).toBeNull();
   });
 });
 
