@@ -30,10 +30,21 @@ import {
 } from '../src/world/ChunkGenerator';
 import {
   OUTER_WATER_LEVEL,
+  getCoastalSeaMask,
+  getLakeKagamiMask,
   getMountainTrailMask,
   getOuterRiverMask,
   sampleBiome,
 } from '../src/world/Biomes';
+import {
+  LAKE_CENTER_X,
+  LAKE_CENTER_Z,
+  LAKE_WATER_LEVEL,
+  SEA_LEVEL,
+  SEVEN_REGION_MANIFEST,
+  getRegionAt,
+} from '../src/world/WorldManifest';
+import { getBridgeCrossings } from '../src/world/RoadAndRiverNetwork';
 import { AdaptiveQualityGovernor } from '../src/graphics/AdaptiveQuality';
 
 describe('Noise utilities', () => {
@@ -85,8 +96,8 @@ describe('TerrainMath', () => {
       for (const z of sampleCoords) {
         const y = getTerrainHeight(x, z);
         expect(Number.isFinite(y)).toBe(true);
-        expect(y).toBeGreaterThan(-2);
-        expect(y).toBeLessThan(70);
+        expect(y).toBeGreaterThan(-10);
+        expect(y).toBeLessThan(120);
       }
     }
   });
@@ -128,11 +139,13 @@ describe('SpatialHashGrid', () => {
 });
 
 describe('WorldStreamingPlanner (4 / 16 / 64 km² boundaries & predictive streaming)', () => {
-  it('computes exact symmetric cell boundaries for 4, 16, and 64 km² worlds', () => {
+  it('computes exact symmetric cell boundaries for 4, 16, 64, 256, and 1,024 km² worlds', () => {
     const cases = [
       { area: 4 as const, side: 2000, half: 1000, minCell: -8, maxCell: 7, cellsPerAxis: 16, totalCells: 256 },
       { area: 16 as const, side: 4000, half: 2000, minCell: -16, maxCell: 15, cellsPerAxis: 32, totalCells: 1024 },
       { area: 64 as const, side: 8000, half: 4000, minCell: -32, maxCell: 31, cellsPerAxis: 64, totalCells: 4096 },
+      { area: 256 as const, side: 16000, half: 8000, minCell: -63, maxCell: 62, cellsPerAxis: 126, totalCells: 15876 },
+      { area: 1024 as const, side: 32000, half: 16000, minCell: -125, maxCell: 124, cellsPerAxis: 250, totalCells: 62500 },
     ];
     for (const c of cases) {
       const planner = new WorldStreamingPlanner(createStreamingConfig(c.area));
@@ -243,9 +256,9 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
       }
     }
 
-    // Explicitly verify carved river channel along the eastern alpine river
-    const riverY = getTerrainHeight(352, 0);
-    if (getOuterRiverMask(352, 0) > 0.8 && riverY < OUTER_WATER_LEVEL) {
+    // Explicitly verify carved river channel along Momiji Alpine River (x ~ 580, z ~ 620)
+    const riverY = getTerrainHeight(580, 620);
+    if (getOuterRiverMask(580, 620) > 0.8 && riverY < OUTER_WATER_LEVEL) {
       foundRiver = true;
     }
 
@@ -256,6 +269,34 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
     expect(foundBiomes.has('alpine_peaks')).toBe(true);
     expect(foundTrail).toBe(true);
     expect(foundRiver).toBe(true);
+  });
+
+  it('models coherent 7-region mountain-to-sea geography, Lake Kagami, coastline, and bridge crossings', () => {
+    expect(SEVEN_REGION_MANIFEST.regions.length).toBe(7);
+    expect(SEVEN_REGION_MANIFEST.districts.length).toBe(7);
+
+    // Every declared region resolves to itself at its center
+    for (const reg of SEVEN_REGION_MANIFEST.regions) {
+      expect(getRegionAt(reg.centerX, reg.centerZ).id).toBe(reg.id);
+    }
+
+    // Northern Hakurei Alpine Peaks rise well above southern coastal sea
+    const northPeakY = getTerrainHeight(120, -2600);
+    const southSeaY = getTerrainHeight(1400, 3600);
+    expect(northPeakY).toBeGreaterThan(45);
+    expect(getCoastalSeaMask(1400, 3600)).toBeGreaterThan(0.8);
+    expect(southSeaY).toBeLessThan(SEA_LEVEL);
+
+    // Lake Kagami water basin sits below LAKE_WATER_LEVEL while central islet rises above it
+    const lakeWaterY = getTerrainHeight(LAKE_CENTER_X + 260, LAKE_CENTER_Z);
+    const isletY = getTerrainHeight(LAKE_CENTER_X, LAKE_CENTER_Z);
+    expect(getLakeKagamiMask(LAKE_CENTER_X + 260, LAKE_CENTER_Z)).toBeGreaterThan(0.8);
+    expect(lakeWaterY).toBeLessThan(LAKE_WATER_LEVEL);
+    expect(isletY).toBeGreaterThan(LAKE_WATER_LEVEL + 2.0);
+
+    // Connected road/river network yields deterministic bridge crossings
+    const bridges = getBridgeCrossings();
+    expect(bridges.length).toBeGreaterThanOrEqual(3);
   });
 });
 

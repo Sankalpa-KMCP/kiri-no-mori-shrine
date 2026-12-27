@@ -1,8 +1,8 @@
-# Kiri-no-Mori Shrine (霧の森神社) — PlayCanvas Open World (Phase 3)
+# Kiri-no-Mori Shrine (霧の森神社) — Seven-Region Open World (Phase 4)
 
-A free-roaming 3D Japanese mountain shrine and massive procedural open-world engine built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — supporting **4, 16, and 64 km²** streamed multi-biome worlds at 60 FPS on integrated laptop GPUs.
+A free-roaming 3D Japanese mountain-to-sea open world built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — featuring **7 coherent geographical regions** across a **`64 km²` playable world** framed by a **`256 km²` hierarchical surrounding landscape** (architected for future `1,024 km²` expansion) at 60 FPS on integrated laptop GPUs.
 
-> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–3 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
+> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–4 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
 
 ## Architecture & Features
 
@@ -18,6 +18,11 @@ A free-roaming 3D Japanese mountain shrine and massive procedural open-world eng
   - **Static Mesh Batching**: Core shrine architecture and stone lanterns are batched via PlayCanvas's `BatchManager` (cutting shrine draw calls from `846` to `~218–265`).
   - **`AdaptiveQualityGovernor`**: EMA frame-time resolution scaling (`0.65×–1.0×`) with 60 Hz VSync-aware hysteresis, cooldown, and occlusion-spike filtering (`?adaptive=0` locks native `1.0×`).
   - **`DiagnosticsTracker` & `ResourceRegistry`**: Live FPS, avg/p95 frame times, per-frame draw calls, active scene triangle count (accounting for hardware instancing), JS heap, colliders, GPU resource counts, and streaming stats (toggle with `P` or `?diag=1`).
+- **Seven-Region World Infrastructure (`src/world/WorldManifest.ts`, `RoadAndRiverNetwork.ts`, `MacroTerrainRenderer.ts`, `StreamedDistrictManager.ts`)**:
+  - **Coherent Mountain-to-Sea Geography**: Northern **Hakurei Alpine Peaks** & **Yamabushi Gorge** → Central **Kiri-no-Mori Sanctuary**, **Take-no-Sato Bamboo Valley**, & **Momiji Highland Pass** → Southern **Lake Kagami** caldera lake & **Shio-no-Ura Coastline / Inland Sea**.
+  - **Streamed Handcrafted Districts**: Lazy-mounted, distance-streamed regional settlements and landmarks (**Kaze-no-Mura Bamboo Village**, **Kuroki Castle Ruins**, **Okumiya Summit Shrine**, **Kakezukuri Cliff Temple**, **Mizu-no-Miya Floating Torii & Island Shrine**, **Shio-no-Ura Harbor Town & Lighthouse**) with automatic `SpatialHashGrid` collider registration and eviction.
+  - **Connected Road, Trail, River & Bridge Network**: Deterministic spline *Kaidō* highway, pilgrimage trails, Yamabushi & Momiji rivers, and `5` automatically placed arched vermilion river bridges.
+  - **Hierarchical `256 km²` Surrounding Landscape**: Quantized `512 m` macro-terrain skirt (`430 m – 8,000 m`) + `16 × 16 km` Inland Sea plane keeping distant alpine peaks and ocean coastlines visible from anywhere in the `64 km²` playable world.
 - **Multi-Biome Open World & Restored Landmarks (`src/world/Biomes.ts`, `ModularAssets.ts`, `RestoredLandmarks.ts`)**:
   - **Seamless Cross-LOD Terrain Stitching**: `4.5 m` extruded vertical perimeter skirts along all 4 chunk edges eliminate `LOD0↔LOD1` and `LOD1↔LOD2` T-junction sky cracks.
   - **Five Biomes**: `shrine_sanctuary`, `cedar_forest`, `bamboo_valley` (instanced bamboo culms & foliage), `maple_grove`, and snow-dusted `alpine_peaks`.
@@ -30,7 +35,7 @@ A free-roaming 3D Japanese mountain shrine and massive procedural open-world eng
 
 | Parameter | Effect |
 | --- | --- |
-| `?world=4\|16\|64` | Select procedural world area in km² (default `64`) |
+| `?world=4\|16\|64\|256\|1024` | Select playable world area in km² (default `64`) |
 | `?api=webgpu` | Request WebGPU backend (falls back to WebGL2 if unavailable) |
 | `?diag=1` | Open the live performance, triangle, streaming & GPU resource overlay |
 | `?adaptive=0` | Disable adaptive resolution scaling (lock `1.0×` native resolution) |
@@ -50,5 +55,6 @@ npm start            # Preview production build
 
 1. **Phase 1 (Complete)**: Modular PlayCanvas TypeScript architecture, strict typing + Vitest, adaptive resolution governor, resource registry, diagnostics HUD, and core shrine parity.
 2. **Phase 2 (Complete)**: Active `128 m` chunk streaming (`4/16/64 km²`), fixed-capacity GPU object pooling, Web Worker terrain/vegetation generation, floating-origin rebasing, distant horizon ring, static mesh batching, streamed spatial-hash collision, and accurate triangle diagnostics.
-3. **Phase 3 (Complete — Current)**: Seamless cross-LOD skirted terrain, 5 biomes (cedar forest, bamboo valley, autumn maple grove, alpine peaks, shrine sanctuary), mountain trails, rivers, waterfalls, natural ponds, restored core landmarks & pagodas, modular Japanese asset builders, and foliage wind animation.
-4. **Phase 4**: Cross-browser & mobile device validation, bundle code-splitting, and final review before merging `feat/playcanvas-foundation` to `main`.
+3. **Phase 3 (Complete)**: Seamless cross-LOD skirted terrain, 5 biomes, mountain trails, rivers, waterfalls, natural ponds, restored core landmarks & pagodas, modular Japanese asset builders, and foliage wind animation.
+4. **Phase 4 (Complete — Current)**: Unified 7-region `WorldManifest`, coherent mountain-to-sea geography, Lake Kagami & Shio-no-Ura coastline, connected spline roads/rivers/bridges, `256 km²` hierarchical macro-terrain, lazy-streamed handcrafted districts, and `1,024 km²`-ready boundary architecture.
+5. **Phase 5+**: In-world transit (Lake Ferry, Alpine Ropeway, Shrine Bell fast-travel), dynamic weather/seasons, pooled wildlife & NPCs, Vite code-splitting, and final pre-merge review.
