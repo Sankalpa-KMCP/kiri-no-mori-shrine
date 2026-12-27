@@ -77,7 +77,7 @@ export interface ResourceRegistryStats {
   vertexBuffers: number;
 }
 
-export type WorldAreaKm2 = 4 | 16 | 64;
+export type WorldAreaKm2 = 4 | 16 | 64 | 256 | 1024;
 
 export interface StreamingStatsSnapshot {
   worldAreaKm2: WorldAreaKm2;

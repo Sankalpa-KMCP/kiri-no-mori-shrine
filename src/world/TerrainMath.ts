@@ -1,6 +1,14 @@
 import { SurfaceType, WalkableZone } from '../types';
 import { clamp, fbm2D, lerp, smoothstep } from '../utils/Noise';
-import { OUTER_WATER_LEVEL, getMountainTrailMask, getOuterPondMask, getOuterRiverMask } from './Biomes';
+import {
+  OUTER_WATER_LEVEL,
+  getCoastalSeaMask,
+  getLakeKagamiMask,
+  getMountainTrailMask,
+  getOuterPondMask,
+  getOuterRiverMask,
+} from './Biomes';
+import { LAKE_WATER_LEVEL, SEA_LEVEL, sampleOuterDistrictTerrace } from './WorldManifest';
 
 /**
  * Pure, engine-agnostic mountain sanctuary terrain mathematics.
@@ -99,30 +107,64 @@ export function getTerrainHeight(x: number, z: number): number {
   const valleyDist = clamp((Math.abs(x) - 55) / 55, 0, 1.35);
   let coreH = VILLAGE_Y + Math.pow(Math.max(0, hillT), 1.15) * 16.0 + valleyDist * valleyDist * 22.0 + macroNoise + detailNoise;
 
-  // Bounded multi-octave mountain & forest wilderness beyond the core sanctuary (4–64 km²)
+  // Coherent mountain-to-sea geography beyond the core sanctuary (4–1,024 km²):
+  // North: Hakurei Alpine Peaks & Yamabushi Gorge -> Center: Bamboo & Maple Valleys -> South: Lake Kagami & Shio-no-Ura Sea
   const distFromCore = Math.hypot(x, z);
   const outerBlend = smoothstep(105, 165, distFromCore);
   let h = coreH;
   if (outerBlend > 0) {
-    const ridge1 = fbm2D(x * 0.0022 + 3.1, z * 0.0022 - 4.7, 4, 2.0, 0.5, 311);
-    const ridge2 = Math.abs(fbm2D(x * 0.0045 - 8.4, z * 0.0045 + 2.9, 3, 2.0, 0.5, 619) - 0.5) * 2.0;
-    let outerH = 6.5 + ridge1 * 34.0 + (1.0 - ridge2) * 14.5 + macroNoise * 0.7 + detailNoise;
+    // North-to-south regional elevation gradient (Alpine North -> Highland Center -> Coastal South)
+    const northAlpine = smoothstep(-500, -2900, z);
+    const southCoastSlope = smoothstep(1600, 3150, z);
+    const eastHighland = smoothstep(500, 1800, x) * (1.0 - southCoastSlope) * 0.45;
 
-    // Gentle flattening along mountain pilgrimage trails
+    const ridge1 = fbm2D(x * 0.0018 + 3.1, z * 0.0018 - 4.7, 4, 2.0, 0.5, 311);
+    const ridge2 = Math.abs(fbm2D(x * 0.0038 - 8.4, z * 0.0038 + 2.9, 3, 2.0, 0.5, 619) - 0.5) * 2.0;
+
+    let outerH =
+      8.0 +
+      northAlpine * 42.0 +
+      eastHighland * 16.0 -
+      southCoastSlope * 10.5 +
+      ridge1 * (22.0 + northAlpine * 24.0) +
+      (1.0 - ridge2) * (10.0 + northAlpine * 16.0) +
+      macroNoise * 0.65 +
+      detailNoise;
+
+    // Gentle flattening along connected Kaidō roads & mountain pilgrimage trails
     const trailM = getMountainTrailMask(x, z);
     if (trailM > 0.01) {
-      const smoothedTrailH = 8.0 + ridge1 * 24.0;
-      outerH = lerp(outerH, smoothedTrailH, trailM * 0.55);
+      const smoothRoadH = 9.5 + northAlpine * 38.0 - southCoastSlope * 8.0 + ridge1 * 16.0;
+      outerH = lerp(outerH, smoothRoadH, trailM * 0.55);
     }
 
-    // Carve outer river channels & natural mountain ponds cleanly below OUTER_WATER_LEVEL
+    // Carve Lake Kagami volcanic caldera below LAKE_WATER_LEVEL (keeping central shrine islet above water)
+    const lakeM = getLakeKagamiMask(x, z);
+    if (lakeM > 0.01) {
+      outerH = lerp(outerH, LAKE_WATER_LEVEL - 4.5, lakeM);
+    }
+
+    // Carve Yamabushi & Momiji mountain rivers + natural ponds below water level
     const riverM = getOuterRiverMask(x, z);
     if (riverM > 0.01) {
-      outerH = lerp(outerH, OUTER_WATER_LEVEL - 1.85, riverM);
+      const riverBedY = lerp(OUTER_WATER_LEVEL - 1.9, SEA_LEVEL - 2.2, southCoastSlope);
+      outerH = lerp(outerH, riverBedY, riverM);
     }
     const oPondM = getOuterPondMask(x, z);
     if (oPondM > 0.01) {
       outerH = lerp(outerH, OUTER_WATER_LEVEL - 1.55, oPondM);
+    }
+
+    // Blend smooth outer district terraces (Bamboo Village, Castle Ruins, Summit Shrine, Cliff Temple, Island Shrine, Harbor)
+    const distTerrace = sampleOuterDistrictTerrace(x, z);
+    if (distTerrace.mask > 0.001) {
+      outerH = lerp(outerH, distTerrace.y, distTerrace.mask);
+    }
+
+    // Drop far southern Shio-no-Ura coastline smoothly beneath SEA_LEVEL = 0.0
+    const seaM = getCoastalSeaMask(x, z);
+    if (seaM > 0.01) {
+      outerH = lerp(outerH, SEA_LEVEL - 5.5, seaM);
     }
 
     h = lerp(coreH, outerH, outerBlend);
