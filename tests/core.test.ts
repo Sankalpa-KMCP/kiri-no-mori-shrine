@@ -49,6 +49,7 @@ import {
   getRegionAt,
 } from '../src/world/WorldManifest';
 import { getBridgeCrossings } from '../src/world/RoadAndRiverNetwork';
+import { resolveRegionalWeather } from '../src/scene/WeatherSystem';
 import { AdaptiveQualityGovernor } from '../src/graphics/AdaptiveQuality';
 
 describe('Noise utilities', () => {
@@ -316,6 +317,16 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
     expect(getWaterSurfaceAt(LAKE_CENTER_X + 260, LAKE_CENTER_Z)).toBeCloseTo(LAKE_WATER_LEVEL, 3);
     expect(getWaterSurfaceAt(1400, 3600)).toBeCloseTo(SEA_LEVEL, 3);
     expect(getWaterSurfaceAt(0, -28)).toBeNull();
+  });
+
+  it('resolves regional auto-weather and explicit weather overrides accurately across seasons', () => {
+    expect(resolveRegionalWeather('auto', 'winter', 'kiri_no_mori', 15)).toBe('snow');
+    expect(resolveRegionalWeather('auto', 'autumn', 'hakurei_peaks', 54)).toBe('snow');
+    expect(resolveRegionalWeather('auto', 'spring', 'hakurei_peaks', 54)).toBe('mist');
+    expect(resolveRegionalWeather('auto', 'summer', 'shio_no_ura', 4)).toBe('mist');
+    expect(resolveRegionalWeather('auto', 'spring', 'kiri_no_mori', 14)).toBe('clear');
+    expect(resolveRegionalWeather('storm', 'summer', 'kiri_no_mori', 14)).toBe('storm');
+    expect(resolveRegionalWeather('rain', 'spring', 'take_no_sato', 12)).toBe('rain');
   });
 });
 

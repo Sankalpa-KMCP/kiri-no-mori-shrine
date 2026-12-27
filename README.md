@@ -1,8 +1,8 @@
-# Kiri-no-Mori Shrine (霧の森神社) — Open World Exploration & Graphics (Phase 6)
+# Kiri-no-Mori Shrine (霧の森神社) — Dynamic Weather & Four Seasons Open World (Phase 7)
 
-A free-roaming 3D Japanese mountain-to-sea open world built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — featuring **jumping, gravity, swimming, diving, underwater rendering, an interactive zoomable 64 km² world map with fast travel, GPU vertex-displacement wind animation, reflective water with shoreline foam**, and **7 richly detailed regions** framed by a **`256 km²` hierarchical landscape** at 60 FPS on integrated laptop GPUs.
+A free-roaming 3D Japanese mountain-to-sea open world built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — featuring a **continuous 24h day/night cycle, dynamic clouds, mist, rain, thunderstorms, snowfall, all four seasons (Spring Sakura, Summer Emerald, Autumn Momiji, Winter Snow), wet puddles, GPU vertex wind, jumping, swimming, underwater rendering, an interactive 64 km² world map**, and **7 richly detailed regions** framed by a **`256 km²` hierarchical landscape** at ~60 FPS on integrated laptop GPUs.
 
-> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–6 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
+> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–7 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
 
 ## Architecture & Features
 
@@ -58,5 +58,6 @@ npm start            # Preview production build
 3. **Phase 3 (Complete)**: Seamless cross-LOD skirted terrain, 5 biomes, mountain trails, rivers, waterfalls, natural ponds, restored core landmarks & pagodas, modular Japanese asset builders, and foliage wind animation.
 4. **Phase 4 (Complete)**: Unified 7-region `WorldManifest`, coherent mountain-to-sea geography, Lake Kagami & Shio-no-Ura coastline, connected spline roads/rivers/bridges, `256 km²` hierarchical macro-terrain, lazy-streamed handcrafted districts, and `1,024 km²`-ready boundary architecture.
 5. **Phase 5 (Complete)**: Detailed non-repetitive settlements across all 7 regions, enterable furnished buildings with open doorways, walkable arched river bridges, elevated castle stairs/keep/piers, hidden caves/gardens/ruins, moored traditional boats, regional viewpoints, and floating-origin-safe district batching.
-6. **Phase 6 (Complete — Current)**: Jumping, gravity & reliable ground detection (`Space` / mobile `Jump`), swimming, diving & underwater rendering (`Ctrl`/`Q`), interactive zoomable 64 km² World Map with fast travel (`G` / mobile `Map`), GPU vertex-displacement wind shader (`WindMaterial.ts`), reflective double-sided water & shoreline foam, and fixed Lake Kagami pier viewpoint.
-7. **Phase 7**: Dynamic weather & four seasons, pooled wildlife & settlement NPCs, Vite bundle code-splitting, and final pre-merge review.
+6. **Phase 6 (Complete)**: Jumping, gravity & reliable ground detection (`Space` / mobile `Jump`), swimming, diving & underwater rendering (`Ctrl`/`Q`), interactive zoomable 64 km² World Map with fast travel (`G` / mobile `Map`), GPU vertex-displacement wind shader (`WindMaterial.ts`), reflective double-sided water & shoreline foam, and fixed Lake Kagami pier viewpoint.
+7. **Phase 7 (Complete — Current)**: Continuous 24h day/night cycle, dynamic sky clouds, regional auto-weather & manual controls (`Auto / Clear / Mist / Rain / Storm / Snow`), all four seasons (`Spring / Summer / Autumn / Winter`) with drifting Sakura petals, autumn leaves & snowfall in a single fixed-capacity GPU instanced particle buffer, wet surfaces/puddles, snow accumulation, thunderstorm lightning & procedural rain/thunder Web Audio.
+8. **Phase 8**: Pooled wildlife & settlement NPCs, Vite bundle code-splitting, extended endurance soak, and final pre-merge review.
