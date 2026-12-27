@@ -16,8 +16,9 @@ import {
 } from './ChunkGenerator';
 import { createMergedBambooMesh, createMergedWaysideToriiMesh } from './ModularAssets';
 import { OUTER_WATER_LEVEL } from './Biomes';
-import { getTerrainHeight } from './TerrainMath';
-import { lerp, smoothstep } from '../utils/Noise';
+import { MacroTerrainRenderer } from './MacroTerrainRenderer';
+import { StreamedDistrictManager } from './StreamedDistrictManager';
+import { SEVEN_REGION_MANIFEST } from './WorldManifest';
 
 const POOL_CAPACITY = 56;
 const MAX_IN_FLIGHT = 6;
@@ -163,76 +164,7 @@ function createCrossedMapleCanopyMesh(device: pc.GraphicsDevice, registry: Resou
 }
 
 /**
- * Low-cost distant horizon terrain ring (420 m – 1,900 m) that moves with the
- * player's quantized 128 m cell so the mountain skyline blends cleanly into fog.
- */
-function createDistantHorizonEntity(
-  device: pc.GraphicsDevice,
-  registry: ResourceRegistry
-): pc.Entity {
-  const radSegs = 48;
-  const ringSegs = 5;
-  const rInner = 400;
-  const rOuter = 1900;
-  const pos: number[] = [];
-  const cols: number[] = [];
-  const idx: number[] = [];
-
-  for (let r = 0; r <= ringSegs; r++) {
-    const t = r / ringSegs;
-    const radius = lerp(rInner, rOuter, t * t);
-    for (let s = 0; s <= radSegs; s++) {
-      const a = (s / radSegs) * Math.PI * 2;
-      const x = Math.cos(a) * radius;
-      const z = Math.sin(a) * radius;
-      // Gentle silhouetted alpine ridges rising into mist
-      const ridge =
-        (Math.sin(a * 5 + 0.7) * 0.5 + 0.5) * 75 * smoothstep(0.15, 0.9, t) +
-        (Math.cos(a * 11 - 1.2) * 0.5 + 0.5) * 38 * smoothstep(0.25, 1.0, t);
-      const y = -8 + ridge + t * 28;
-      pos.push(x, y, z);
-
-      const mist = smoothstep(0.0, 1.0, t);
-      cols.push(lerp(0.14, 0.22, mist), lerp(0.19, 0.27, mist), lerp(0.18, 0.30, mist), 1);
-    }
-  }
-
-  const stride = radSegs + 1;
-  for (let r = 0; r < ringSegs; r++) {
-    for (let s = 0; s < radSegs; s++) {
-      const a = r * stride + s;
-      const b = a + 1;
-      const c = a + stride;
-      const d = c + 1;
-      idx.push(a, c, b, b, c, d);
-    }
-  }
-
-  const mesh = registry.trackMesh(new pc.Mesh(device));
-  mesh.setPositions(pos);
-  mesh.setNormals(pc.calculateNormals(pos, idx));
-  mesh.setColors(cols);
-  mesh.setIndices(idx);
-  mesh.update(pc.PRIMITIVE_TRIANGLES);
-
-  const mat = registry.trackMaterial(new pc.StandardMaterial());
-  mat.diffuse = new pc.Color(1, 1, 1);
-  mat.diffuseVertexColor = true;
-  mat.gloss = 0.04;
-  mat.cull = pc.CULLFACE_NONE;
-  mat.update();
-
-  const ent = new pc.Entity('DistantHorizon');
-  ent.addComponent('render', {
-    meshInstances: [new pc.MeshInstance(mesh, mat)],
-    castShadows: false,
-    receiveShadows: false,
-  });
-  return ent;
-}
-
-/**
- * Phase 2 Massive World Streaming Engine:
+ * Phase 2–4 Massive World Streaming Engine:
  * - Active 128 m chunk loading/unloading for 4, 16, and 64 km² worlds
  * - Fixed-capacity GPU object pooling (zero runtime GPU buffer allocations)
  * - Web Worker terrain & vegetation generation with zero-copy Transferables
@@ -245,7 +177,8 @@ export class WorldStreamingEngine {
   private planner: WorldStreamingPlanner;
   private readonly device: pc.GraphicsDevice;
   private readonly streamedRoot: pc.Entity;
-  private readonly distantHorizon: pc.Entity;
+  private readonly macroTerrain: MacroTerrainRenderer;
+  private readonly districtManager: StreamedDistrictManager;
   private readonly outerWaterMat: pc.StandardMaterial;
   private readonly outerWaterfallMat: pc.StandardMaterial;
   private readonly mapleLeafMat: pc.StandardMaterial;
@@ -259,8 +192,6 @@ export class WorldStreamingEngine {
   private nextReqId = 1;
   private completedGenerations = 0;
   private poolReuses = 0;
-  private lastHorizonCx = Number.NaN;
-  private lastHorizonCz = Number.NaN;
   private disposed = false;
 
   constructor(
@@ -277,8 +208,19 @@ export class WorldStreamingEngine {
     this.streamedRoot = new pc.Entity('StreamedWorldRoot');
     this.worldRoot.addChild(this.streamedRoot);
 
-    this.distantHorizon = createDistantHorizonEntity(this.device, registry);
-    this.worldRoot.addChild(this.distantHorizon);
+    this.macroTerrain = new MacroTerrainRenderer(
+      this.device,
+      this.worldRoot,
+      textures,
+      registry,
+      SEVEN_REGION_MANIFEST.surroundingLandscapeKm2
+    );
+    this.districtManager = new StreamedDistrictManager(
+      this.worldRoot,
+      textures,
+      registry,
+      this.spatialHash
+    );
 
     // Shared materials & meshes for all pooled chunk slots (zero per-chunk material allocations)
     const terrainMat = registry.trackMaterial(new pc.StandardMaterial());
@@ -568,13 +510,19 @@ export class WorldStreamingEngine {
     this.queuedSpecs.clear();
     this.planner = new WorldStreamingPlanner(createStreamingConfig(areaKm2));
     this.worldRoot.setPosition(0, 0, 0);
-    this.lastHorizonCx = Number.NaN;
-    this.lastHorizonCz = Number.NaN;
+  }
+
+  getActiveDistrictIds(): string[] {
+    return this.districtManager.getActiveDistrictIds();
+  }
+
+  getActiveBridgeCount(): number {
+    return this.districtManager.getActiveBridgeCount();
   }
 
   /**
    * Advances streaming, floating-origin rebasing, predictive worker dispatch,
-   * and distant horizon positioning for the current frame.
+   * 256 km² hierarchical macro-terrain, and streamed handcrafted districts.
    */
   update(camWorldX: number, camWorldZ: number, velX = 0, velZ = 0, elapsedTime = 0): boolean {
     // Animate outer river ripples, cascading waterfalls & gentle autumn foliage wind shimmer
@@ -589,18 +537,9 @@ export class WorldStreamingEngine {
       this.worldRoot.setPosition(-diff.originX, 0, -diff.originZ);
     }
 
-    // Keep distant horizon ring centered on player's quantized 128 m cell
-    const cs = this.planner.config.cellSizeMeters;
-    const hcx = Math.floor(camWorldX / cs);
-    const hcz = Math.floor(camWorldZ / cs);
-    if (hcx !== this.lastHorizonCx || hcz !== this.lastHorizonCz) {
-      this.lastHorizonCx = hcx;
-      this.lastHorizonCz = hcz;
-      const hx = hcx * cs + cs * 0.5;
-      const hz = hcz * cs + cs * 0.5;
-      const baseY = Math.min(18, getTerrainHeight(hx, hz) * 0.35);
-      this.distantHorizon.setLocalPosition(hx, baseY, hz);
-    }
+    // Update 256 km² hierarchical macro-terrain & streamed regional districts / bridges
+    this.macroTerrain.update(camWorldX, camWorldZ, elapsedTime);
+    this.districtManager.update(camWorldX, camWorldZ);
 
     // 1. Unmount cells leaving the active window or changing LOD
     for (const key of diff.toUnmount) {
@@ -775,6 +714,7 @@ export class WorldStreamingEngine {
     this.disposed = true;
     this.worker?.terminate();
     this.worker = null;
+    this.districtManager.dispose();
     for (const [key] of this.activeSlots) {
       this.releaseCell(key);
     }

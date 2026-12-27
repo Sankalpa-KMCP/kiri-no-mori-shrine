@@ -16,6 +16,8 @@ import { buildStoneLanterns } from '../world/Lanterns';
 import { buildVegetation } from '../world/Vegetation';
 import { sampleBiome } from '../world/Biomes';
 import { getTerrainHeight } from '../world/TerrainMath';
+import { SEVEN_REGION_MANIFEST, getRegionAt } from '../world/WorldManifest';
+import { getBridgeCrossings } from '../world/RoadAndRiverNetwork';
 import { PlayerController } from '../controls/PlayerController';
 import { MobileJoystick } from '../controls/MobileJoystick';
 import { AmbientAudio } from '../audio/AmbientAudio';
@@ -118,10 +120,13 @@ export class ShrineApp {
     this.batchStaticShrineMeshes(graphics.app, this.coreWorldRoot);
     onProgress?.(82);
 
-    // 7. Massive World Streaming Engine (4 / 16 / 64 km², fixed GPU pool, Web Worker, LOD, horizon)
+    // 7. Massive World Streaming Engine (4 / 16 / 64 / 256 / 1024 km², 256 km² macro terrain, 7 regions)
     const params = new URLSearchParams(window.location.search);
     const rawWorld = Number(params.get('world'));
-    const worldAreaKm2: WorldAreaKm2 = rawWorld === 4 || rawWorld === 16 || rawWorld === 64 ? rawWorld : 64;
+    const worldAreaKm2: WorldAreaKm2 =
+      rawWorld === 4 || rawWorld === 16 || rawWorld === 64 || rawWorld === 256 || rawWorld === 1024
+        ? rawWorld
+        : 64;
     this.streamingEngine = new WorldStreamingEngine(
       graphics.app,
       this.worldRoot,
@@ -239,6 +244,10 @@ export class ShrineApp {
       getOrigin: () => this.streamingEngine.getOrigin(),
       getWorldBounds: () => this.streamingEngine.getPlanner().getBounds(),
       getBiomeAt: (wx: number, wz: number) => sampleBiome(wx, wz, getTerrainHeight(wx, wz)),
+      getRegionAt: (wx: number, wz: number) => getRegionAt(wx, wz),
+      getWorldManifest: () => SEVEN_REGION_MANIFEST,
+      getBridgeCrossings: () => getBridgeCrossings(),
+      getActiveDistricts: () => this.streamingEngine.getActiveDistrictIds(),
       getStreamingStats: () => this.streamingEngine.getStats(),
       getDiagnostics: () =>
         this.diagnostics.getSnapshot(
@@ -397,7 +406,14 @@ export class ShrineApp {
     const p = this.player.getPosition();
     let jp = '霧の森';
     let en = 'Misty Cedar Forest';
-    if (p.z < -16 && Math.abs(p.x) < 17) {
+    if (Math.hypot(p.x, p.z) > 135) {
+      const reg = getRegionAt(p.x, p.z);
+      jp = reg.nameJp;
+      en = reg.nameEn;
+    } else if (p.z < -42 && Math.abs(p.x) < 22) {
+      jp = '三重塔・山頂';
+      en = 'Summit Pagoda & Sacred Cedar';
+    } else if (p.z < -16 && Math.abs(p.x) < 17) {
       const inside = Math.abs(p.x) < 5.3 && p.z < -28.9 && p.z > -35.2;
       jp = inside ? '拝殿内' : '拝殿・境内';
       en = inside ? 'Inside Haiden Sanctuary' : 'Haiden Shrine Courtyard';
@@ -410,6 +426,9 @@ export class ShrineApp {
     } else if (p.z > 29 && p.z <= 52 && Math.abs(p.x) < 16) {
       jp = '大鳥居';
       en = 'Grand Entrance Torii';
+    } else if (p.z > 52 && p.z <= 105 && Math.abs(p.x) < 28) {
+      jp = '門前町';
+      en = 'Monzen-machi Mountain Village';
     }
 
     if (jp !== this.lastLocKey) {

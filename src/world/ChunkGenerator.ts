@@ -1,5 +1,6 @@
 import { getTerrainHeight, WATER_LEVEL } from './TerrainMath';
 import { OUTER_WATER_LEVEL, sampleBiome } from './Biomes';
+import { SEA_LEVEL, sampleOuterDistrictTerrace } from './WorldManifest';
 import { clamp, fbm2D, lerp, mulberry32, smoothstep } from '../utils/Noise';
 
 export interface ChunkGenRequest {
@@ -141,7 +142,7 @@ export function generateChunkData(req: ChunkGenRequest): ChunkGenResult {
       const y = getTerrainHeight(wx, wz);
       const bio = sampleBiome(wx, wz, y);
 
-      if ((bio.riverMask > 0.35 || bio.pondMask > 0.3) && y < OUTER_WATER_LEVEL + 0.15) {
+      if ((bio.riverMask > 0.35 || bio.pondMask > 0.3 || bio.lakeMask > 0.25) && y < OUTER_WATER_LEVEL + 0.15) {
         hasWater = true;
       }
 
@@ -201,10 +202,20 @@ export function generateChunkData(req: ChunkGenRequest): ChunkGenResult {
         g = lerp(g, 0.16, 0.55 + aut * 0.2);
         b = lerp(b, 0.08, 0.55);
       } else if (bio.biome === 'alpine_peaks') {
-        const snow = smoothstep(37.5, 46.0, y) * smoothstep(0.55, 0.85, ny);
-        r = lerp(0.28, 0.72, snow);
-        g = lerp(0.29, 0.74, snow);
-        b = lerp(0.28, 0.78, snow);
+        const snow = smoothstep(42.0, 56.0, y) * smoothstep(0.55, 0.85, ny);
+        r = lerp(0.28, 0.76, snow);
+        g = lerp(0.29, 0.78, snow);
+        b = lerp(0.28, 0.82, snow);
+      } else if (bio.biome === 'coastal_shore') {
+        // Warm sandy coastal beach & tide-washed rock
+        const sand = smoothstep(SEA_LEVEL - 1.0, SEA_LEVEL + 4.5, y);
+        r = lerp(0.36, 0.56, sand);
+        g = lerp(0.34, 0.50, sand);
+        b = lerp(0.28, 0.38, sand);
+      } else if (bio.biome === 'lake_basin') {
+        r = lerp(r, 0.14, 0.55);
+        g = lerp(g, 0.24, 0.55);
+        b = lerp(b, 0.18, 0.55);
       }
 
       // Rocky slope exposure on steep cliffs
@@ -363,6 +374,14 @@ export function generateChunkData(req: ChunkGenRequest): ChunkGenResult {
   const margin = 4;
   const span = cellSizeMeters - margin * 2;
   const minDryY = Math.max(WATER_LEVEL + 0.3, OUTER_WATER_LEVEL + 0.35);
+  const isBlocked = (wx: number, wz: number, y: number) => {
+    const b = sampleBiome(wx, wz, y);
+    if (b.trailMask > 0.22 || b.riverMask > 0.18 || b.pondMask > 0.18 || b.lakeMask > 0.15 || b.coastSeaMask > 0.12) {
+      return true;
+    }
+    if (sampleOuterDistrictTerrace(wx, wz).mask > 0.15) return true;
+    return false;
+  };
 
   // Cedars
   for (let i = 0; i < cedarCap * 2 && cedarCount < cedarCap; i++) {
@@ -371,10 +390,8 @@ export function generateChunkData(req: ChunkGenRequest): ChunkGenResult {
     const wx = worldMinX + lx;
     const wz = worldMinZ + lz;
     const y = getTerrainHeight(wx, wz);
-    if (y < minDryY || y > 41) continue;
-    const b = sampleBiome(wx, wz, y);
-    if (b.trailMask > 0.25 || b.riverMask > 0.2 || b.pondMask > 0.2) continue;
-    const alpineShrink = y > 33 ? 0.68 : 1.0;
+    if (y < minDryY || y > 48 || isBlocked(wx, wz, y)) continue;
+    const alpineShrink = y > 36 ? 0.68 : 1.0;
     const s = (0.78 + rand() * 0.72) * alpineShrink;
     writeTRS(cedarMatrices, cedarCount, lx, y - 0.15, lz, rand() * Math.PI * 2, s, s, s);
     cedarCount++;
@@ -393,9 +410,7 @@ export function generateChunkData(req: ChunkGenRequest): ChunkGenResult {
     const wx = worldMinX + lx;
     const wz = worldMinZ + lz;
     const y = getTerrainHeight(wx, wz);
-    if (y < minDryY || y > 32) continue;
-    const b = sampleBiome(wx, wz, y);
-    if (b.trailMask > 0.25 || b.riverMask > 0.2 || b.pondMask > 0.2) continue;
+    if (y < minDryY || y > 34 || isBlocked(wx, wz, y)) continue;
     const s = 0.85 + rand() * 0.58;
     writeTRS(mapleMatrices, mapleCount, lx, y - 0.1, lz, rand() * Math.PI * 2, s, s, s);
     mapleCount++;
@@ -414,9 +429,7 @@ export function generateChunkData(req: ChunkGenRequest): ChunkGenResult {
     const wx = worldMinX + lx;
     const wz = worldMinZ + lz;
     const y = getTerrainHeight(wx, wz);
-    if (y < minDryY || y > 24) continue;
-    const b = sampleBiome(wx, wz, y);
-    if (b.trailMask > 0.25 || b.riverMask > 0.2 || b.pondMask > 0.2) continue;
+    if (y < minDryY || y > 24 || isBlocked(wx, wz, y)) continue;
     const s = 0.85 + rand() * 0.45;
     writeTRS(bambooMatrices, bambooCount, lx, y - 0.1, lz, rand() * Math.PI * 2, s, s * (0.9 + rand() * 0.35), s);
     bambooCount++;
