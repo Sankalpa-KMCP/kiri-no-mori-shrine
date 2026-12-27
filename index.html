@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Kiri-no-Mori Shrine — Misty Japanese Mountain Sanctuary</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene-canvas"></canvas>
+
+      <!-- Subtle loading veil -->
+      <div id="loading-overlay">
+        <div class="loading-inner">
+          <div class="loading-jp">霧の森神社</div>
+          <div class="loading-title">Kiri-no-Mori Shrine</div>
+          <div class="loading-sub">Sculpting mountain terrain &amp; procedural shaders…</div>
+          <div class="loading-bar-track">
+            <div class="loading-bar-fill" id="loading-bar-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Crosshair for pointer lock -->
+      <div id="crosshair" class="hidden"></div>
+
+      <!-- Pointer lock click prompt -->
+      <div id="pointer-hint" class="hidden">
+        Click scene to look around · Drag to orbit · <kbd>ESC</kbd> to release cursor
+      </div>
+
+      <!-- Minimal collapsible HUD -->
+      <aside id="hud" aria-label="Environment Controls">
+        <header class="hud-header">
+          <div class="hud-brand">
+            <span class="hud-jp">霧の森神社</span>
+            <h1 class="hud-title">Kiri-no-Mori</h1>
+          </div>
+          <div class="hud-header-actions">
+            <button id="btn-audio" class="icon-btn" title="Toggle Ambient Audio (M)" aria-label="Toggle Audio">
+              <span class="audio-icon" id="audio-icon">♪</span>
+              <span id="audio-label">Sound Off</span>
+            </button>
+            <button id="btn-hud-collapse" class="icon-btn" title="Hide HUD (H)" aria-label="Hide HUD">
+              H
+            </button>
+          </div>
+        </header>
+
+        <section class="hud-section">
+          <div class="section-label">Atmosphere · Time of Day</div>
+          <div class="segmented" id="tod-controls">
+            <button data-tod="dawn">Misty Dawn</button>
+            <button data-tod="golden" class="active">Golden Hour</button>
+            <button data-tod="twilight">Twilight</button>
+          </div>
+        </section>
+
+        <section class="hud-section">
+          <div class="section-label">Scenic Viewpoints</div>
+          <div class="viewpoint-grid" id="viewpoint-controls">
+            <button data-view="entrance" class="active"><span>1</span>Entrance Torii</button>
+            <button data-view="bridge"><span>2</span>Koi Bridge</button>
+            <button data-view="steps"><span>3</span>Shrine Steps</button>
+            <button data-view="courtyard"><span>4</span>Courtyard</button>
+            <button data-view="overlook"><span>5</span>Overlook</button>
+          </div>
+        </section>
+
+        <section class="hud-section hud-row">
+          <div class="row-block">
+            <div class="section-label">Camera Mode</div>
+            <div class="segmented compact" id="mode-controls">
+              <button data-mode="walk" class="active">Walk</button>
+              <button data-mode="fly">Free-Fly</button>
+            </div>
+          </div>
+          <div class="row-block">
+            <div class="section-label">Quality</div>
+            <div class="segmented compact" id="quality-controls">
+              <button data-quality="high" class="active">High</button>
+              <button data-quality="medium">Med</button>
+              <button data-quality="low">Low</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="hud-section">
+          <div class="section-label">Post-Processing</div>
+          <div class="toggle-row">
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-bloom" checked />
+              <span>Bloom</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-ao" checked />
+              <span>Ambient Occlusion</span>
+            </label>
+          </div>
+        </section>
+
+        <footer class="hud-footer">
+          <div class="key-hints">
+            <span><kbd>WASD</kbd> Move</span>
+            <span><kbd>Shift</kbd> Sprint</span>
+            <span><kbd>F</kbd> Free-Fly</span>
+            <span><kbd>1–5</kbd> Views</span>
+            <span><kbd>H</kbd> HUD</span>
+            <span><kbd>M</kbd> Audio</span>
+          </div>
+        </footer>
+      </aside>
+
+      <!-- Minimized HUD pill -->
+      <button id="hud-restore" class="hidden" title="Show HUD (H)">
+        <span>霧の森</span> · Controls
+      </button>
+
+      <!-- Mobile floating analog virtual joystick (left quadrant touch zone) -->
+      <div id="joystick-zone" aria-label="Movement Joystick">
+        <div id="joystick-base">
+          <div class="joystick-ring"></div>
+          <span class="joy-dir joy-n">▲</span>
+          <span class="joy-dir joy-s">▼</span>
+          <span class="joy-dir joy-w">◀</span>
+          <span class="joy-dir joy-e">▶</span>
+          <div id="joystick-knob">
+            <div class="joystick-knob-core"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile quick flight / altitude buttons (bottom-right) -->
+      <div id="mobile-actions" aria-label="Quick Actions">
+        <div id="mobile-fly-alt" class="hidden">
+          <button id="btn-fly-up" aria-label="Ascend">▲</button>
+          <button id="btn-fly-down" aria-label="Descend">▼</button>
+        </div>
+        <button id="btn-mobile-fly" aria-label="Toggle Free-Fly">Fly</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
