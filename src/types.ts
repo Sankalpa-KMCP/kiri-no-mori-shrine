@@ -77,6 +77,23 @@ export interface ResourceRegistryStats {
   vertexBuffers: number;
 }
 
+export type WorldAreaKm2 = 4 | 16 | 64;
+
+export interface StreamingStatsSnapshot {
+  worldAreaKm2: WorldAreaKm2;
+  sideMeters: number;
+  totalCells: number;
+  activeChunks: number;
+  pooledSlotsUsed: number;
+  pooledSlotsTotal: number;
+  workerPending: number;
+  completedGenerations: number;
+  poolReuses: number;
+  originRebases: number;
+  originX: number;
+  originZ: number;
+}
+
 export interface DiagnosticsSnapshot {
   fps: number;
   avgFrameMs: number;
@@ -89,4 +106,5 @@ export interface DiagnosticsSnapshot {
   heapMB: number | null;
   activeColliders: number;
   resources: ResourceRegistryStats;
+  streaming: StreamingStatsSnapshot | null;
 }

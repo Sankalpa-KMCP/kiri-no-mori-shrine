@@ -7,7 +7,8 @@ import { clamp, fbm2D, lerp, smoothstep } from '../utils/Noise';
  * from PlayCanvas so it can run in unit tests and future Web Workers.
  */
 
-export const CORE_WORLD_SIZE = 240;
+/** Core sanctuary terrain spans [-128, +128] = exact 2×2 128 m streaming cells */
+export const CORE_WORLD_SIZE = 256;
 export const WATER_LEVEL = 0.55;
 export const BRIDGE_Z_SOUTH = 27.5;
 export const BRIDGE_Z_NORTH = 16.5;
@@ -87,15 +88,24 @@ export function getCourtyardMask(x: number, z: number): number {
 }
 
 export function getTerrainHeight(x: number, z: number): number {
-  const hillT = clamp((36 - z) / 72, 0, 2.8);
-  let h = VILLAGE_Y + Math.pow(Math.max(0, hillT), 1.15) * 16.0;
-
-  const valleyDist = Math.max(0, Math.abs(x) - 55) / 55;
-  h += valleyDist * valleyDist * 22.0;
-
   const macroNoise = (fbm2D(x * 0.02 + 11.3, z * 0.02 - 7.1, 4, 2.0, 0.5, 42) - 0.5) * 7.2;
   const detailNoise = (fbm2D(x * 0.08 - 3.7, z * 0.08 + 5.2, 3, 2.0, 0.5, 99) - 0.5) * 1.05;
-  h += macroNoise + detailNoise;
+
+  // Core shrine valley elevation (identical within the 128 m sanctuary)
+  const hillT = clamp((36 - z) / 72, 0, 2.8);
+  const valleyDist = clamp((Math.abs(x) - 55) / 55, 0, 1.35);
+  let coreH = VILLAGE_Y + Math.pow(Math.max(0, hillT), 1.15) * 16.0 + valleyDist * valleyDist * 22.0 + macroNoise + detailNoise;
+
+  // Bounded multi-octave mountain & forest wilderness beyond the core sanctuary (4–64 km²)
+  const distFromCore = Math.hypot(x, z);
+  const outerBlend = smoothstep(105, 165, distFromCore);
+  let h = coreH;
+  if (outerBlend > 0) {
+    const ridge1 = fbm2D(x * 0.0022 + 3.1, z * 0.0022 - 4.7, 4, 2.0, 0.5, 311);
+    const ridge2 = Math.abs(fbm2D(x * 0.0045 - 8.4, z * 0.0045 + 2.9, 3, 2.0, 0.5, 619) - 0.5) * 2.0;
+    const outerH = 6.0 + ridge1 * 34.0 + (1.0 - ridge2) * 14.0 + macroNoise * 0.7 + detailNoise;
+    h = lerp(coreH, outerH, outerBlend);
+  }
 
   // Lower Forest Clearing around Grand Torii
   const clearingDx = Math.abs(x) / 14.0;

@@ -1,0 +1,651 @@
+import * as pc from 'playcanvas';
+import { StreamingStatsSnapshot, WorldAreaKm2, WorldCellSpec } from '../types';
+import { ResourceRegistry } from '../graphics/ResourceRegistry';
+import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
+import { SpatialHashGrid } from './SpatialHash';
+import { WorldStreamingPlanner, createStreamingConfig } from './StreamingPlanner';
+import {
+  CHUNK_MAX_BOULDERS,
+  CHUNK_MAX_CEDARS,
+  CHUNK_MAX_MAPLES,
+  ChunkGenRequest,
+  ChunkGenResult,
+  generateChunkData,
+} from './ChunkGenerator';
+import { getTerrainHeight } from './TerrainMath';
+import { lerp, smoothstep } from '../utils/Noise';
+
+const POOL_CAPACITY = 56;
+const MAX_IN_FLIGHT = 6;
+const MAX_MOUNTS_PER_FRAME = 3;
+
+interface ChunkSlot {
+  id: number;
+  inUse: boolean;
+  cellKey: string | null;
+  lod: 0 | 1 | 2;
+  root: pc.Entity;
+  terrainEnt: pc.Entity;
+  terrainMesh: pc.Mesh;
+  cedarTrunkEnt: pc.Entity;
+  cedarCanopyEnt: pc.Entity;
+  cedarTrunkMi: pc.MeshInstance;
+  cedarCanopyMi: pc.MeshInstance;
+  cedarVb: pc.VertexBuffer;
+  mapleTrunkEnt: pc.Entity;
+  mapleCanopyEnt: pc.Entity;
+  mapleTrunkMi: pc.MeshInstance;
+  mapleCanopyMi: pc.MeshInstance;
+  mapleVb: pc.VertexBuffer;
+  boulderEnt: pc.Entity;
+  boulderMi: pc.MeshInstance;
+  boulderVb: pc.VertexBuffer;
+}
+
+/**
+ * Merges multiple simple geometries with vertical offsets into one static pc.Mesh
+ * so instanced trees require only a single draw call per foliage layer.
+ */
+function createMergedCedarCanopyMesh(device: pc.GraphicsDevice, registry: ResourceRegistry): pc.Mesh {
+  const tiers = [
+    { yOff: 6.2, r: 2.35, h: 4.5 },
+    { yOff: 8.8, r: 1.85, h: 4.2 },
+    { yOff: 11.2, r: 1.25, h: 3.6 },
+  ];
+  const segs = 6;
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const uvs: number[] = [];
+  const idx: number[] = [];
+  let vBase = 0;
+
+  for (const t of tiers) {
+    // Apex vertex
+    pos.push(0, t.yOff + t.h * 0.5, 0);
+    norm.push(0, 1, 0);
+    uvs.push(0.5, 1);
+    const apexIdx = vBase++;
+
+    const ringStart = vBase;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      pos.push(ca * t.r, t.yOff - t.h * 0.5, sa * t.r);
+      const ny = t.r / Math.hypot(t.r, t.h);
+      const nr = t.h / Math.hypot(t.r, t.h);
+      norm.push(ca * nr, ny, sa * nr);
+      uvs.push(i / segs, 0);
+      vBase++;
+    }
+    for (let i = 0; i < segs; i++) {
+      idx.push(apexIdx, ringStart + i + 1, ringStart + i);
+    }
+  }
+
+  const mesh = registry.trackMesh(new pc.Mesh(device));
+  mesh.setPositions(pos);
+  mesh.setNormals(norm);
+  mesh.setUvs(0, uvs);
+  mesh.setIndices(idx);
+  mesh.update(pc.PRIMITIVE_TRIANGLES);
+  return mesh;
+}
+
+function createOffsetCylinderMesh(
+  device: pc.GraphicsDevice,
+  registry: ResourceRegistry,
+  radius: number,
+  height: number,
+  yOffset: number
+): pc.Mesh {
+  const geom = new pc.CylinderGeometry({ radius, height, capSegments: 6 });
+  const positions = new Float32Array(geom.positions);
+  for (let i = 1; i < positions.length; i += 3) {
+    positions[i] += yOffset;
+  }
+  const mesh = registry.trackMesh(new pc.Mesh(device));
+  mesh.setPositions(positions);
+  if (geom.normals) mesh.setNormals(geom.normals);
+  if (geom.uvs) mesh.setUvs(0, geom.uvs);
+  if (geom.indices) mesh.setIndices(geom.indices);
+  mesh.update(pc.PRIMITIVE_TRIANGLES);
+  return mesh;
+}
+
+function createCrossedMapleCanopyMesh(device: pc.GraphicsDevice, registry: ResourceRegistry): pc.Mesh {
+  const w = 3.2;
+  const h = 2.6;
+  const yCenter = 3.8;
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const uvs: number[] = [];
+  const idx: number[] = [];
+
+  const angles = [0, Math.PI / 3, (2 * Math.PI) / 3];
+  for (let p = 0; p < angles.length; p++) {
+    const a = angles[p];
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const base = p * 4;
+    pos.push(
+      -hw * c, yCenter - hh, -hw * s,
+      hw * c, yCenter - hh, hw * s,
+      hw * c, yCenter + hh, hw * s,
+      -hw * c, yCenter + hh, -hw * s
+    );
+    norm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  const mesh = registry.trackMesh(new pc.Mesh(device));
+  mesh.setPositions(pos);
+  mesh.setNormals(norm);
+  mesh.setUvs(0, uvs);
+  mesh.setIndices(idx);
+  mesh.update(pc.PRIMITIVE_TRIANGLES);
+  return mesh;
+}
+
+/**
+ * Low-cost distant horizon terrain ring (420 m – 1,900 m) that moves with the
+ * player's quantized 128 m cell so the mountain skyline blends cleanly into fog.
+ */
+function createDistantHorizonEntity(
+  device: pc.GraphicsDevice,
+  registry: ResourceRegistry
+): pc.Entity {
+  const radSegs = 48;
+  const ringSegs = 5;
+  const rInner = 400;
+  const rOuter = 1900;
+  const pos: number[] = [];
+  const cols: number[] = [];
+  const idx: number[] = [];
+
+  for (let r = 0; r <= ringSegs; r++) {
+    const t = r / ringSegs;
+    const radius = lerp(rInner, rOuter, t * t);
+    for (let s = 0; s <= radSegs; s++) {
+      const a = (s / radSegs) * Math.PI * 2;
+      const x = Math.cos(a) * radius;
+      const z = Math.sin(a) * radius;
+      // Gentle silhouetted alpine ridges rising into mist
+      const ridge =
+        (Math.sin(a * 5 + 0.7) * 0.5 + 0.5) * 75 * smoothstep(0.15, 0.9, t) +
+        (Math.cos(a * 11 - 1.2) * 0.5 + 0.5) * 38 * smoothstep(0.25, 1.0, t);
+      const y = -8 + ridge + t * 28;
+      pos.push(x, y, z);
+
+      const mist = smoothstep(0.0, 1.0, t);
+      cols.push(lerp(0.14, 0.22, mist), lerp(0.19, 0.27, mist), lerp(0.18, 0.30, mist), 1);
+    }
+  }
+
+  const stride = radSegs + 1;
+  for (let r = 0; r < ringSegs; r++) {
+    for (let s = 0; s < radSegs; s++) {
+      const a = r * stride + s;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+
+  const mesh = registry.trackMesh(new pc.Mesh(device));
+  mesh.setPositions(pos);
+  mesh.setNormals(pc.calculateNormals(pos, idx));
+  mesh.setColors(cols);
+  mesh.setIndices(idx);
+  mesh.update(pc.PRIMITIVE_TRIANGLES);
+
+  const mat = registry.trackMaterial(new pc.StandardMaterial());
+  mat.diffuse = new pc.Color(1, 1, 1);
+  mat.diffuseVertexColor = true;
+  mat.gloss = 0.04;
+  mat.cull = pc.CULLFACE_NONE;
+  mat.update();
+
+  const ent = new pc.Entity('DistantHorizon');
+  ent.addComponent('render', {
+    meshInstances: [new pc.MeshInstance(mesh, mat)],
+    castShadows: false,
+    receiveShadows: false,
+  });
+  return ent;
+}
+
+/**
+ * Phase 2 Massive World Streaming Engine:
+ * - Active 128 m chunk loading/unloading for 4, 16, and 64 km² worlds
+ * - Fixed-capacity GPU object pooling (zero runtime GPU buffer allocations)
+ * - Web Worker terrain & vegetation generation with zero-copy Transferables
+ * - Adaptive LOD0 / LOD1 / LOD2 terrain & vegetation
+ * - Streamed SpatialHashGrid collision insertion & cell-level eviction
+ * - Floating-origin rebasing (512 m threshold) keeping FP32 render coordinates crisp
+ * - Distant horizon mountain ring
+ */
+export class WorldStreamingEngine {
+  private planner: WorldStreamingPlanner;
+  private readonly device: pc.GraphicsDevice;
+  private readonly streamedRoot: pc.Entity;
+  private readonly distantHorizon: pc.Entity;
+
+  private readonly pool: ChunkSlot[] = [];
+  private readonly activeSlots = new Map<string, ChunkSlot>();
+  private readonly pendingRequests = new Map<string, number>();
+  private readonly queuedSpecs = new Map<string, WorldCellSpec>();
+
+  private worker: Worker | null = null;
+  private nextReqId = 1;
+  private completedGenerations = 0;
+  private poolReuses = 0;
+  private lastHorizonCx = Number.NaN;
+  private lastHorizonCz = Number.NaN;
+  private disposed = false;
+
+  constructor(
+    app: pc.Application,
+    private readonly worldRoot: pc.Entity,
+    textures: ProceduralTextureLibrary,
+    registry: ResourceRegistry,
+    private readonly spatialHash: SpatialHashGrid,
+    initialAreaKm2: WorldAreaKm2 = 64
+  ) {
+    this.device = app.graphicsDevice;
+    this.planner = new WorldStreamingPlanner(createStreamingConfig(initialAreaKm2));
+
+    this.streamedRoot = new pc.Entity('StreamedWorldRoot');
+    this.worldRoot.addChild(this.streamedRoot);
+
+    this.distantHorizon = createDistantHorizonEntity(this.device, registry);
+    this.worldRoot.addChild(this.distantHorizon);
+
+    // Shared materials & meshes for all pooled chunk slots (zero per-chunk material allocations)
+    const terrainMat = registry.trackMaterial(new pc.StandardMaterial());
+    terrainMat.diffuse = new pc.Color(1, 1, 1);
+    terrainMat.diffuseVertexColor = true;
+    terrainMat.diffuseMap = textures.mossyGranite.map;
+    terrainMat.diffuseMapTiling = new pc.Vec2(1, 1);
+    terrainMat.gloss = 0.08;
+    terrainMat.update();
+
+    const cedarBarkMat = registry.trackMaterial(new pc.StandardMaterial());
+    cedarBarkMat.diffuseMap = textures.cedarBark.map;
+    cedarBarkMat.gloss = 0.1;
+    cedarBarkMat.update();
+
+    const cedarCanopyMat = registry.trackMaterial(new pc.StandardMaterial());
+    cedarCanopyMat.diffuse = new pc.Color(0.24, 0.34, 0.25);
+    cedarCanopyMat.gloss = 0.14;
+    cedarCanopyMat.update();
+
+    const mapleBarkMat = registry.trackMaterial(new pc.StandardMaterial());
+    mapleBarkMat.diffuse = new pc.Color(0.26, 0.18, 0.14);
+    mapleBarkMat.gloss = 0.12;
+    mapleBarkMat.update();
+
+    const mapleLeafMat = registry.trackMaterial(new pc.StandardMaterial());
+    mapleLeafMat.diffuseMap = textures.mapleFoliageMap;
+    mapleLeafMat.opacityMap = textures.mapleFoliageMap;
+    mapleLeafMat.opacityMapChannel = 'a';
+    mapleLeafMat.alphaTest = 0.35;
+    mapleLeafMat.cull = pc.CULLFACE_NONE;
+    mapleLeafMat.gloss = 0.2;
+    mapleLeafMat.update();
+
+    const boulderMat = registry.trackMaterial(new pc.StandardMaterial());
+    boulderMat.diffuseMap = textures.mossyGranite.map;
+    boulderMat.diffuse = new pc.Color(0.68, 0.72, 0.65);
+    boulderMat.gloss = 0.15;
+    boulderMat.update();
+
+    const cedarTrunkMesh = createOffsetCylinderMesh(this.device, registry, 0.28, 7.6, 3.8);
+    const cedarCanopyMesh = createMergedCedarCanopyMesh(this.device, registry);
+    const mapleTrunkMesh = createOffsetCylinderMesh(this.device, registry, 0.17, 3.8, 1.9);
+    const mapleCanopyMesh = createCrossedMapleCanopyMesh(this.device, registry);
+    const boulderMesh = registry.trackMesh(
+      pc.Mesh.fromGeometry(this.device, new pc.SphereGeometry({ radius: 0.9, latitudeBands: 6, longitudeBands: 8 }))
+    );
+
+    const instFormat = pc.VertexFormat.getDefaultInstancingFormat(this.device);
+
+    // Pre-allocate fixed-capacity GPU object pool (POOL_CAPACITY slots)
+    for (let i = 0; i < POOL_CAPACITY; i++) {
+      const root = new pc.Entity(`ChunkSlot_${i}`);
+      root.enabled = false;
+      this.streamedRoot.addChild(root);
+
+      const terrainMesh = registry.trackMesh(new pc.Mesh(this.device));
+      // Seed minimal valid dummy triangle so PlayCanvas validates the MeshInstance cleanly
+      terrainMesh.setPositions([0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      terrainMesh.setNormals([0, 1, 0, 0, 1, 0, 0, 1, 0]);
+      terrainMesh.setColors([0.2, 0.25, 0.2, 1, 0.2, 0.25, 0.2, 1, 0.2, 0.25, 0.2, 1]);
+      terrainMesh.setUvs(0, [0, 0, 1, 0, 0, 1]);
+      terrainMesh.setIndices([0, 1, 2]);
+      terrainMesh.update(pc.PRIMITIVE_TRIANGLES);
+
+      const terrainMi = new pc.MeshInstance(terrainMesh, terrainMat);
+      terrainMi.cull = true;
+      const terrainEnt = new pc.Entity('Terrain');
+      terrainEnt.addComponent('render', {
+        meshInstances: [terrainMi],
+        castShadows: false,
+        receiveShadows: true,
+      });
+      root.addChild(terrainEnt);
+
+      const cedarVb = registry.trackVertexBuffer(
+        new pc.VertexBuffer(this.device, instFormat, CHUNK_MAX_CEDARS, {
+          usage: pc.BUFFER_DYNAMIC,
+          data: new Float32Array(CHUNK_MAX_CEDARS * 16).buffer,
+        })
+      );
+      const cedarTrunkMi = new pc.MeshInstance(cedarTrunkMesh, cedarBarkMat);
+      cedarTrunkMi.cull = false;
+      cedarTrunkMi.setInstancing(cedarVb);
+      const cedarTrunkEnt = new pc.Entity('CedarsTrunk');
+      cedarTrunkEnt.addComponent('render', { meshInstances: [cedarTrunkMi], castShadows: false, receiveShadows: true });
+      root.addChild(cedarTrunkEnt);
+
+      const cedarCanopyMi = new pc.MeshInstance(cedarCanopyMesh, cedarCanopyMat);
+      cedarCanopyMi.cull = false;
+      cedarCanopyMi.setInstancing(cedarVb);
+      const cedarCanopyEnt = new pc.Entity('CedarsCanopy');
+      cedarCanopyEnt.addComponent('render', { meshInstances: [cedarCanopyMi], castShadows: false, receiveShadows: true });
+      root.addChild(cedarCanopyEnt);
+
+      const mapleVb = registry.trackVertexBuffer(
+        new pc.VertexBuffer(this.device, instFormat, CHUNK_MAX_MAPLES, {
+          usage: pc.BUFFER_DYNAMIC,
+          data: new Float32Array(CHUNK_MAX_MAPLES * 16).buffer,
+        })
+      );
+      const mapleTrunkMi = new pc.MeshInstance(mapleTrunkMesh, mapleBarkMat);
+      mapleTrunkMi.cull = false;
+      mapleTrunkMi.setInstancing(mapleVb);
+      const mapleTrunkEnt = new pc.Entity('MaplesTrunk');
+      mapleTrunkEnt.addComponent('render', { meshInstances: [mapleTrunkMi], castShadows: false, receiveShadows: true });
+      root.addChild(mapleTrunkEnt);
+
+      const mapleCanopyMi = new pc.MeshInstance(mapleCanopyMesh, mapleLeafMat);
+      mapleCanopyMi.cull = false;
+      mapleCanopyMi.setInstancing(mapleVb);
+      const mapleCanopyEnt = new pc.Entity('MaplesCanopy');
+      mapleCanopyEnt.addComponent('render', { meshInstances: [mapleCanopyMi], castShadows: false, receiveShadows: true });
+      root.addChild(mapleCanopyEnt);
+
+      const boulderVb = registry.trackVertexBuffer(
+        new pc.VertexBuffer(this.device, instFormat, CHUNK_MAX_BOULDERS, {
+          usage: pc.BUFFER_DYNAMIC,
+          data: new Float32Array(CHUNK_MAX_BOULDERS * 16).buffer,
+        })
+      );
+      const boulderMi = new pc.MeshInstance(boulderMesh, boulderMat);
+      boulderMi.cull = false;
+      boulderMi.setInstancing(boulderVb);
+      const boulderEnt = new pc.Entity('Boulders');
+      boulderEnt.addComponent('render', { meshInstances: [boulderMi], castShadows: false, receiveShadows: true });
+      root.addChild(boulderEnt);
+
+      this.pool.push({
+        id: i,
+        inUse: false,
+        cellKey: null,
+        lod: 0,
+        root,
+        terrainEnt,
+        terrainMesh,
+        cedarTrunkEnt,
+        cedarCanopyEnt,
+        cedarTrunkMi,
+        cedarCanopyMi,
+        cedarVb,
+        mapleTrunkEnt,
+        mapleCanopyEnt,
+        mapleTrunkMi,
+        mapleCanopyMi,
+        mapleVb,
+        boulderEnt,
+        boulderMi,
+        boulderVb,
+      });
+    }
+
+    // Initialize Web Worker (graceful fallback if unavailable)
+    if (typeof Worker !== 'undefined') {
+      try {
+        this.worker = new Worker(new URL('./ChunkWorker.ts', import.meta.url), { type: 'module' });
+        this.worker.onmessage = (e: MessageEvent<ChunkGenResult>) => {
+          if (!this.disposed) this.applyWorkerResult(e.data);
+        };
+        this.worker.onerror = (err) => {
+          console.warn('ChunkWorker error, falling back to synchronous generation:', err.message);
+          this.worker?.terminate();
+          this.worker = null;
+        };
+      } catch {
+        this.worker = null;
+      }
+    }
+  }
+
+  static isCoreSanctuaryCell(cx: number, cz: number): boolean {
+    return cx >= -1 && cx <= 0 && cz >= -1 && cz <= 0;
+  }
+
+  getPlanner(): WorldStreamingPlanner {
+    return this.planner;
+  }
+
+  getOrigin(): { x: number; z: number } {
+    return this.planner.getOrigin();
+  }
+
+  setWorldAreaKm2(areaKm2: WorldAreaKm2): void {
+    // Release all active slots and streamed colliders deterministically
+    for (const [key] of this.activeSlots) {
+      this.releaseCell(key);
+    }
+    this.pendingRequests.clear();
+    this.queuedSpecs.clear();
+    this.planner = new WorldStreamingPlanner(createStreamingConfig(areaKm2));
+    this.worldRoot.setPosition(0, 0, 0);
+    this.lastHorizonCx = Number.NaN;
+    this.lastHorizonCz = Number.NaN;
+  }
+
+  /**
+   * Advances streaming, floating-origin rebasing, predictive worker dispatch,
+   * and distant horizon positioning for the current frame.
+   */
+  update(camWorldX: number, camWorldZ: number, velX = 0, velZ = 0): boolean {
+    const diff = this.planner.step(camWorldX, camWorldZ, MAX_MOUNTS_PER_FRAME, velX, velZ);
+
+    if (diff.originShifted) {
+      this.worldRoot.setPosition(-diff.originX, 0, -diff.originZ);
+    }
+
+    // Keep distant horizon ring centered on player's quantized 128 m cell
+    const cs = this.planner.config.cellSizeMeters;
+    const hcx = Math.floor(camWorldX / cs);
+    const hcz = Math.floor(camWorldZ / cs);
+    if (hcx !== this.lastHorizonCx || hcz !== this.lastHorizonCz) {
+      this.lastHorizonCx = hcx;
+      this.lastHorizonCz = hcz;
+      const hx = hcx * cs + cs * 0.5;
+      const hz = hcz * cs + cs * 0.5;
+      const baseY = Math.min(18, getTerrainHeight(hx, hz) * 0.35);
+      this.distantHorizon.setLocalPosition(hx, baseY, hz);
+    }
+
+    // 1. Unmount cells leaving the active window or changing LOD
+    for (const key of diff.toUnmount) {
+      this.releaseCell(key);
+    }
+
+    // 2. Enqueue new cells (excluding the 2×2 core sanctuary footprint)
+    for (const spec of diff.toMount) {
+      if (WorldStreamingEngine.isCoreSanctuaryCell(spec.cx, spec.cz)) continue;
+      this.queuedSpecs.set(spec.key, spec);
+    }
+
+    // 3. Dispatch bounded worker queue (at most MAX_IN_FLIGHT concurrent)
+    while (this.pendingRequests.size < MAX_IN_FLIGHT && this.queuedSpecs.size > 0) {
+      const nextEntry = this.queuedSpecs.entries().next().value as [string, WorldCellSpec] | undefined;
+      if (!nextEntry) break;
+      const [key, spec] = nextEntry;
+      this.queuedSpecs.delete(key);
+
+      const reqId = this.nextReqId++;
+      this.pendingRequests.set(key, reqId);
+      const req: ChunkGenRequest = {
+        reqId,
+        key: spec.key,
+        cx: spec.cx,
+        cz: spec.cz,
+        lod: spec.lod,
+        cellSizeMeters: this.planner.config.cellSizeMeters,
+      };
+
+      if (this.worker) {
+        this.worker.postMessage(req);
+      } else {
+        this.applyWorkerResult(generateChunkData(req));
+      }
+    }
+
+    return diff.originShifted;
+  }
+
+  private acquireSlot(): ChunkSlot | null {
+    for (const slot of this.pool) {
+      if (!slot.inUse) {
+        slot.inUse = true;
+        return slot;
+      }
+    }
+    return null;
+  }
+
+  private releaseCell(key: string): void {
+    this.queuedSpecs.delete(key);
+    this.pendingRequests.delete(key);
+    const slot = this.activeSlots.get(key);
+    if (slot) {
+      slot.root.enabled = false;
+      slot.inUse = false;
+      slot.cellKey = null;
+      this.activeSlots.delete(key);
+      this.poolReuses++;
+    }
+    this.spatialHash.removeCell(`chunk:${key}`);
+  }
+
+  private applyWorkerResult(res: ChunkGenResult): void {
+    // Discard stale responses for cells that were unmounted or superseded
+    const expectedReqId = this.pendingRequests.get(res.key);
+    if (expectedReqId !== res.reqId) return;
+    this.pendingRequests.delete(res.key);
+
+    let slot = this.activeSlots.get(res.key) ?? null;
+    if (!slot) {
+      slot = this.acquireSlot();
+      if (!slot) return; // Pool saturated — bounded memory protection
+      this.activeSlots.set(res.key, slot);
+    }
+
+    slot.cellKey = res.key;
+    slot.lod = res.lod;
+    slot.root.setLocalPosition(res.worldMinX, 0, res.worldMinZ);
+
+    // Update reusable terrain Mesh in-place (zero new pc.Mesh allocation)
+    slot.terrainMesh.setPositions(res.positions);
+    slot.terrainMesh.setNormals(res.normals);
+    slot.terrainMesh.setColors(res.colors);
+    slot.terrainMesh.setUvs(0, res.uvs);
+    slot.terrainMesh.setIndices(res.indices);
+    slot.terrainMesh.update(pc.PRIMITIVE_TRIANGLES);
+
+    // Upload instanced matrices into pre-allocated dynamic VertexBuffers
+    this.uploadInstancing(slot.cedarVb, res.cedarMatrices, res.cedarCount, [slot.cedarTrunkMi, slot.cedarCanopyMi], [slot.cedarTrunkEnt, slot.cedarCanopyEnt]);
+    this.uploadInstancing(slot.mapleVb, res.mapleMatrices, res.mapleCount, [slot.mapleTrunkMi, slot.mapleCanopyMi], [slot.mapleTrunkEnt, slot.mapleCanopyEnt]);
+    this.uploadInstancing(slot.boulderVb, res.boulderMatrices, res.boulderCount, [slot.boulderMi], [slot.boulderEnt]);
+
+    // Stream LOD0 spatial-hash colliders (replacing any prior colliders for this cell)
+    const colKey = `chunk:${res.key}`;
+    this.spatialHash.removeCell(colKey);
+    if (res.lod === 0 && res.colliderCount > 0) {
+      for (let i = 0; i < res.colliderCount; i++) {
+        this.spatialHash.addCircle(
+          {
+            x: res.colliders[i * 3],
+            z: res.colliders[i * 3 + 1],
+            radius: res.colliders[i * 3 + 2],
+          },
+          colKey
+        );
+      }
+    }
+
+    slot.root.enabled = true;
+    this.completedGenerations++;
+  }
+
+  private uploadInstancing(
+    vb: pc.VertexBuffer,
+    src: Float32Array,
+    count: number,
+    meshInstances: pc.MeshInstance[],
+    entities: pc.Entity[]
+  ): void {
+    const active = count > 0;
+    for (const e of entities) e.enabled = active;
+    if (!active) return;
+
+    const dst = new Float32Array(vb.lock() as ArrayBuffer);
+    const floats = Math.min(dst.length, count * 16);
+    dst.set(src.subarray(0, floats), 0);
+    vb.unlock();
+
+    for (const mi of meshInstances) {
+      const instData = mi.instancingData as { count: number } | null;
+      if (instData) instData.count = count;
+    }
+  }
+
+  getStats(): StreamingStatsSnapshot {
+    const origin = this.planner.getOrigin();
+    let slotsUsed = 0;
+    for (const s of this.pool) if (s.inUse) slotsUsed++;
+    return {
+      worldAreaKm2: this.planner.config.worldAreaKm2,
+      sideMeters: this.planner.sideMeters,
+      totalCells: this.planner.totalCells,
+      activeChunks: this.activeSlots.size,
+      pooledSlotsUsed: slotsUsed,
+      pooledSlotsTotal: this.pool.length,
+      workerPending: this.pendingRequests.size + this.queuedSpecs.size,
+      completedGenerations: this.completedGenerations,
+      poolReuses: this.poolReuses,
+      originRebases: this.planner.getOriginRebaseCount(),
+      originX: origin.x,
+      originZ: origin.z,
+    };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.worker?.terminate();
+    this.worker = null;
+    for (const [key] of this.activeSlots) {
+      this.releaseCell(key);
+    }
+    this.pendingRequests.clear();
+    this.queuedSpecs.clear();
+  }
+}
