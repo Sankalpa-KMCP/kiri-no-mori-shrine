@@ -1,31 +1,33 @@
-import * as THREE from 'three';
+import type * as pc from 'playcanvas';
 
 export type TimeOfDay = 'dawn' | 'golden' | 'twilight';
 
 export type QualityPreset = 'high' | 'medium' | 'low';
 
+export type GraphicsApi = 'webgl2' | 'webgpu';
+
 export type CameraMode = 'walk' | 'fly';
 
 export type ViewpointId =
-  | 'village'
   | 'entrance'
   | 'bridge'
   | 'steps'
   | 'courtyard'
-  | 'waterfall'
-  | 'hermitage'
-  | 'treasure'
-  | 'pagoda'
-  | 'honden'
   | 'overlook';
 
 export type SurfaceType = 'earth' | 'stone' | 'wood' | 'gravel';
 
+export interface Vec3Like {
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface Viewpoint {
   id: ViewpointId;
   label: string;
-  position: THREE.Vector3;
-  lookAt: THREE.Vector3;
+  position: Vec3Like;
+  lookAt: Vec3Like;
   preferredMode?: CameraMode;
 }
 
@@ -49,14 +51,42 @@ export interface WalkableZone {
   maxX: number;
   minZ: number;
   maxZ: number;
-  /** Either a constant floor height or a ramp function evaluated at (x, z) */
   getY: (x: number, z: number) => number;
   surface: SurfaceType;
 }
 
 export interface PBRTextureSet {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  aoMap: THREE.CanvasTexture;
+  map: pc.Texture;
+  normalMap: pc.Texture;
+  roughnessMap: pc.Texture;
+}
+
+export interface WorldCellSpec {
+  key: string;
+  cx: number;
+  cz: number;
+  lod: 0 | 1 | 2;
+  worldMinX: number;
+  worldMinZ: number;
+}
+
+export interface ResourceRegistryStats {
+  textures: number;
+  meshes: number;
+  materials: number;
+  vertexBuffers: number;
+}
+
+export interface DiagnosticsSnapshot {
+  fps: number;
+  avgFrameMs: number;
+  p95FrameMs: number;
+  backend: GraphicsApi;
+  renderScale: number;
+  resolution: string;
+  drawCalls: number;
+  triangles: number;
+  heapMB: number | null;
+  activeColliders: number;
+  resources: ResourceRegistryStats;
 }
