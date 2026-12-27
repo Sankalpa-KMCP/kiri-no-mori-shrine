@@ -378,9 +378,15 @@ export function buildVegetation(
 
   return {
     applySeason: (season: SeasonType, snowAcc: number) => {
+      // Swap dedicated white-and-pink 5-petal Sakura blossom texture in Spring!
+      const nextLeafTex = season === 'spring' ? textures.sakuraFoliageMap : textures.mapleFoliageMap;
+      if (mapleCardMat.diffuseMap !== nextLeafTex) {
+        mapleCardMat.diffuseMap = nextLeafTex;
+        mapleCardMat.opacityMap = nextLeafTex;
+      }
       if (season === 'spring') {
-        mapleCardMat.diffuse.set(1.0, 0.72, 0.82); // Sakura cherry blossoms
-        mapleCardMat.emissive.set(0.22, 0.12, 0.16);
+        mapleCardMat.diffuse.set(1.0, 0.94, 0.97); // Pure pastel white-pink Sakura blossoms
+        mapleCardMat.emissive.set(0.18, 0.12, 0.15);
         grassMat.diffuse.set(0.22, 0.42, 0.18);
         cedarCanopyMat.diffuse.set(0.13, 0.25, 0.14);
       } else if (season === 'summer') {

@@ -17,6 +17,7 @@ import {
 } from './ChunkGenerator';
 import { createMergedBambooMesh, createMergedWaysideToriiMesh } from './ModularAssets';
 import { OUTER_WATER_LEVEL } from './Biomes';
+import { getTerrainHeight } from './TerrainMath';
 import { MacroTerrainRenderer } from './MacroTerrainRenderer';
 import { StreamedDistrictManager } from './StreamedDistrictManager';
 import { SEVEN_REGION_MANIFEST } from './WorldManifest';
@@ -185,6 +186,10 @@ export class WorldStreamingEngine {
   private readonly terrainMat: pc.StandardMaterial;
   private readonly cedarCanopyMat: pc.StandardMaterial;
   private readonly mapleLeafMat: pc.StandardMaterial;
+  private readonly mapleTex: pc.Texture;
+  private readonly sakuraTex: pc.Texture;
+  private readonly regionalPuddleMat: pc.StandardMaterial;
+  private readonly regionalPuddleEnt: pc.Entity;
   private lastEnvSeason: SeasonType | null = null;
   private lastEnvWet = -1;
   private lastEnvSnow = -1;
@@ -255,6 +260,9 @@ export class WorldStreamingEngine {
     mapleBarkMat.gloss = 0.12;
     mapleBarkMat.update();
 
+    this.mapleTex = textures.mapleFoliageMap;
+    this.sakuraTex = textures.sakuraFoliageMap;
+
     const mapleLeafMat = registry.trackMaterial(new pc.StandardMaterial());
     mapleLeafMat.diffuseMap = textures.mapleFoliageMap;
     mapleLeafMat.opacityMap = textures.mapleFoliageMap;
@@ -264,6 +272,30 @@ export class WorldStreamingEngine {
     mapleLeafMat.gloss = 0.2;
     applyVertexWind(mapleLeafMat, this.device, 0.32);
     this.mapleLeafMat = mapleLeafMat;
+
+    // Regional rain puddle reflection decal following player in outer regions during rain
+    this.regionalPuddleMat = registry.trackMaterial(new pc.StandardMaterial());
+    this.regionalPuddleMat.diffuse = new pc.Color(0.10, 0.17, 0.22);
+    this.regionalPuddleMat.normalMap = textures.waterNormal;
+    this.regionalPuddleMat.normalMapTiling = new pc.Vec2(10, 10);
+    this.regionalPuddleMat.useMetalness = true;
+    this.regionalPuddleMat.metalness = 0.42;
+    this.regionalPuddleMat.gloss = 0.95;
+    this.regionalPuddleMat.opacity = 0;
+    this.regionalPuddleMat.blendType = pc.BLEND_NORMAL;
+    this.regionalPuddleMat.depthWrite = false;
+    this.regionalPuddleMat.update();
+
+    this.regionalPuddleEnt = new pc.Entity('RegionalRainPuddles');
+    this.regionalPuddleEnt.addComponent('render', {
+      type: 'cylinder',
+      material: this.regionalPuddleMat,
+      castShadows: false,
+      receiveShadows: false,
+    });
+    this.regionalPuddleEnt.setLocalScale(26, 0.02, 26);
+    this.regionalPuddleEnt.enabled = false;
+    this.worldRoot.addChild(this.regionalPuddleEnt);
 
     const bambooMat = registry.trackMaterial(new pc.StandardMaterial());
     bambooMat.diffuseMap = textures.bambooCulm.map;
@@ -552,9 +584,14 @@ export class WorldStreamingEngine {
     this.terrainMat.emissive.set(snowAcc * 0.26, snowAcc * 0.28, snowAcc * 0.32);
     this.terrainMat.update();
 
-    // Seasonal streamed foliage palettes
+    // Seasonal streamed foliage palettes (swap dedicated white-pink Sakura map in Spring)
+    const nextTex = season === 'spring' ? this.sakuraTex : this.mapleTex;
+    if (this.mapleLeafMat.diffuseMap !== nextTex) {
+      this.mapleLeafMat.diffuseMap = nextTex;
+      this.mapleLeafMat.opacityMap = nextTex;
+    }
     if (season === 'spring') {
-      this.mapleLeafMat.diffuse.set(1.0, 0.74, 0.84);
+      this.mapleLeafMat.diffuse.set(1.0, 0.94, 0.97);
       this.cedarCanopyMat.diffuse.set(0.24, 0.38, 0.26);
     } else if (season === 'summer') {
       this.mapleLeafMat.diffuse.set(0.32, 0.58, 0.26);
@@ -569,9 +606,14 @@ export class WorldStreamingEngine {
     this.mapleLeafMat.update();
     this.cedarCanopyMat.update();
 
-    // Weather-responsive outer water choppiness & darkening
+    // Weather-responsive outer water choppiness & regional rain puddles
     this.outerWaterMat.gloss = 0.92 - rainIntensity * 0.14;
     this.outerWaterMat.update();
+    this.regionalPuddleEnt.enabled = wetness > 0.2 && snowAcc < 0.35;
+    if (this.regionalPuddleEnt.enabled) {
+      this.regionalPuddleMat.opacity = Math.min(0.36, (wetness - 0.2) * 0.45);
+      this.regionalPuddleMat.update();
+    }
   }
 
   /**
@@ -595,6 +637,11 @@ export class WorldStreamingEngine {
     // Update 256 km² hierarchical macro-terrain & streamed regional districts / bridges
     this.macroTerrain.update(camWorldX, camWorldZ, elapsedTime);
     this.districtManager.update(camWorldX, camWorldZ);
+    if (this.regionalPuddleEnt.enabled && Math.hypot(camWorldX, camWorldZ) > 135) {
+      this.regionalPuddleEnt.setLocalPosition(camWorldX, getTerrainHeight(camWorldX, camWorldZ) + 0.04, camWorldZ);
+      this.regionalPuddleMat.normalMapOffset.x = elapsedTime * 0.08;
+      this.regionalPuddleMat.normalMapOffset.y = elapsedTime * 0.06;
+    }
 
     // 1. Unmount cells leaving the active window or changing LOD
     for (const key of diff.toUnmount) {

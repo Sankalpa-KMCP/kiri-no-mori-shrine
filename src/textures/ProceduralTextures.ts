@@ -82,6 +82,7 @@ export class ProceduralTextureLibrary {
   readonly courtyardGravel: PBRTextureSet;
   readonly waterNormal: pc.Texture;
   readonly mapleFoliageMap: pc.Texture;
+  readonly sakuraFoliageMap: pc.Texture;
   readonly cedarBoughMap: pc.Texture;
   readonly bambooLeafMap: pc.Texture;
   readonly shrinePlaqueMap: pc.Texture;
@@ -103,6 +104,7 @@ export class ProceduralTextureLibrary {
     this.courtyardGravel = this.createCourtyardGravel(sz);
     this.waterNormal = this.createWaterNormal(256);
     this.mapleFoliageMap = this.createMapleFoliageTexture(256);
+    this.sakuraFoliageMap = this.createSakuraFoliageTexture(256);
     this.cedarBoughMap = this.createCedarBoughTexture(256);
     this.bambooLeafMap = this.createBambooLeafTexture(256);
     this.shrinePlaqueMap = this.createShrinePlaqueTexture(256, 384);
@@ -593,6 +595,45 @@ export class ProceduralTextureLibrary {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ['霧', 'の', '森', '神', '社'].forEach((ch, idx) => ctx.fillText(ch, width * 0.5, 68 + idx * 62));
+    return this.toTexture(canvas, true, false);
+  }
+
+  /** Dedicated white-and-pastel-pink 5-petal Sakura cherry blossom cluster texture for Spring */
+  private createSakuraFoliageTexture(size: number): pc.Texture {
+    const [canvas, ctx] = createCanvas(size);
+    ctx.clearRect(0, 0, size, size);
+    const palettes = ['#fff5f8', '#ffe3ec', '#ffc9da', '#ffb3cc', '#fffafc'];
+    // Fine dark cherry twigs
+    ctx.strokeStyle = 'rgba(72, 46, 52, 0.72)';
+    ctx.lineWidth = 2.2;
+    for (let b = 0; b < 5; b++) {
+      ctx.beginPath();
+      ctx.moveTo(size * 0.5, size * 0.85);
+      ctx.quadraticCurveTo(size * (0.28 + b * 0.11), size * 0.52, size * (0.14 + b * 0.18), size * 0.18);
+      ctx.stroke();
+    }
+    // 52 overlapping 5-petal sakura blossoms
+    for (let i = 0; i < 52; i++) {
+      const a = i * 2.39996;
+      const r = Math.sqrt((i + 0.5) / 52) * size * 0.42;
+      const cx = size * 0.5 + Math.cos(a) * r;
+      const cy = size * 0.5 + Math.sin(a) * r;
+      const petalR = size * (0.042 + ((i * 13) % 5) * 0.006);
+      const col = palettes[i % palettes.length];
+      ctx.fillStyle = col;
+      for (let p = 0; p < 5; p++) {
+        const pa = (p / 5) * Math.PI * 2 + i * 0.4;
+        const px = cx + Math.cos(pa) * petalR * 0.65;
+        const py = cy + Math.sin(pa) * petalR * 0.65;
+        ctx.beginPath();
+        ctx.arc(px, py, petalR * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#f8d488';
+      ctx.beginPath();
+      ctx.arc(cx, cy, petalR * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
     return this.toTexture(canvas, true, false);
   }
 }

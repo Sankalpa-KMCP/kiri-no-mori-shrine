@@ -88,6 +88,7 @@ export class PlayerController {
   private grounded = true;
   private swimming = false;
   private underwater = false;
+  private climbing = false;
   private activeWaterY: number | null = null;
   private jumpQueued = false;
   private bobTimer = 0;
@@ -174,6 +175,46 @@ export class PlayerController {
 
   isUnderwater(): boolean {
     return this.underwater;
+  }
+
+  isClimbing(): boolean {
+    return this.climbing;
+  }
+
+  getWorldHalfBounds(): number {
+    return this.worldHalfBounds;
+  }
+
+  getMoveInputs(): { fwd: number; right: number; sprint: boolean } {
+    const fwd = clamp(
+      (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
+        (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) +
+        this.virtualForward,
+      -1,
+      1
+    );
+    const right = clamp(
+      (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+        (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) +
+        this.virtualRight,
+      -1,
+      1
+    );
+    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualSprint;
+    return { fwd, right, sprint };
+  }
+
+  /** Syncs camera position to an active vehicle (horse, boat, ferry, ropeway) while keeping free look */
+  setVehiclePose(pos: Vec3Like): void {
+    this.pos.x = pos.x;
+    this.pos.y = pos.y;
+    this.pos.z = pos.z;
+    this.currentFootY = pos.y - this.eyeHeight;
+    this.grounded = true;
+    this.swimming = false;
+    this.climbing = false;
+    this.underwater = false;
+    this.applyTransform();
   }
 
   getActiveWaterY(): number | null {
@@ -495,9 +536,19 @@ export class PlayerController {
     const nextWaterY = getWaterSurfaceAt(nx, nz);
     this.activeWaterY = nextWaterY;
 
+    // Detect steep cliff climbing when pressing forward into steep terrain (> 0.65 slope)
+    const stepDist = Math.hypot(nx - this.pos.x, nz - this.pos.z);
+    const rise = targetFootY - this.currentFootY;
+    this.climbing = !this.swimming && fwdIn > 0.2 && stepDist > 0.005 && rise / stepDist > 0.65;
+
     let bobOffset = 0;
 
-    if (this.swimming && nextWaterY !== null) {
+    if (this.climbing) {
+      // Smooth cliff-climbing ascent along steep mountain faces
+      this.currentFootY += Math.min(rise, 3.8 * cDt);
+      this.vel.y = 0;
+      this.grounded = true;
+    } else if (this.swimming && nextWaterY !== null) {
       // Swimming & Diving vertical physics (Space = swim up / surface, Ctrl/Q = dive)
       const surfaceFootY = nextWaterY - 1.18;
       const targetVy = upIn !== 0 ? upIn * 4.2 : (surfaceFootY - this.currentFootY) * 2.2;
