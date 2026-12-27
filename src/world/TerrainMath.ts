@@ -31,14 +31,27 @@ export const COURTYARD_Y = 13.35;
 export const SUMMIT_Y = 19.2;
 export const TEAHOUSE_Y = 4.6;
 
-const walkableZones: WalkableZone[] = [];
+interface TaggedWalkableZone {
+  owner: string;
+  zone: WalkableZone;
+}
+
+const walkableZones: TaggedWalkableZone[] = [];
 
 export function clearWalkableZones(): void {
   walkableZones.length = 0;
 }
 
-export function registerWalkableZone(zone: WalkableZone): void {
-  walkableZones.push(zone);
+export function registerWalkableZone(zone: WalkableZone, owner = 'core'): void {
+  walkableZones.push({ owner, zone });
+}
+
+export function removeWalkableZones(owner: string): void {
+  for (let i = walkableZones.length - 1; i >= 0; i--) {
+    if (walkableZones[i].owner === owner) {
+      walkableZones.splice(i, 1);
+    }
+  }
 }
 
 export function getWalkableZoneCount(): number {
@@ -239,10 +252,10 @@ export function getWalkHeight(x: number, z: number): number {
 
   let bestY = getTerrainHeight(x, z);
   for (let i = 0; i < walkableZones.length; i++) {
-    const zone = walkableZones[i];
+    const zone = walkableZones[i].zone;
     if (x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ) {
       const zy = zone.getY(x, z);
-      if (zy > bestY) {
+      if (Number.isFinite(zy) && zy > bestY) {
         bestY = zy;
       }
     }
@@ -253,9 +266,10 @@ export function getWalkHeight(x: number, z: number): number {
 export function getSurfaceType(x: number, z: number): SurfaceType {
   if (getBridgeDeckHeight(x, z) !== null) return 'wood';
   for (let i = 0; i < walkableZones.length; i++) {
-    const zone = walkableZones[i];
+    const zone = walkableZones[i].zone;
     if (x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ) {
-      return zone.surface;
+      const zy = zone.getY(x, z);
+      if (Number.isFinite(zy)) return zone.surface;
     }
   }
   if (getCourtyardMask(x, z) > 0.65) {

@@ -15,6 +15,7 @@ import {
   createArchMaterialPalette,
   createChozuya,
   createEmaRack,
+  createHiddenCaveGrotto,
   createInariGrove,
   createKomainu,
   createThreeTierPagoda,
@@ -260,6 +261,12 @@ export function buildRestoredLandmarks(
   foamPool.setLocalScale(3.6, 0.08, 2.2);
   wfRoot.addChild(foamPool);
   app.root.addChild(wfRoot);
+
+  // 11. Hidden Eastern Waterfall Grotto (secret shrine cave tucked beside the cliff falls)
+  const grotto = createHiddenCaveGrotto(mats, 'HiddenWaterfallGrotto');
+  grotto.setLocalPosition(14.5, WATER_LEVEL + 0.1, 24.4);
+  grotto.setLocalEulerAngles(0, -108, 0);
+  app.root.addChild(grotto);
 
   return {
     update: (time: number) => {

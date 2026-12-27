@@ -317,6 +317,169 @@ export function createTimberPavilion(
 }
 
 /**
+ * Enterable traditional Japanese building with open front doorway, raised timber floor,
+ * entry steps, and furnished interior (tatami mats, tea table/cushions OR sacred altar & bell,
+ * glowing andon floor lanterns, and overhanging dark-tiled roof).
+ */
+export function createEnterableBuilding(
+  mats: ArchMaterialPalette,
+  opts: {
+    name: string;
+    width: number;
+    depth: number;
+    height: number;
+    interior: 'teahouse' | 'shrine' | 'temple' | 'ryokan';
+    hasNoren?: boolean;
+  }
+): pc.Entity {
+  const { name, width, depth, height, interior, hasNoren = false } = opts;
+  const root = new pc.Entity(name);
+  const floorY = 0.72;
+  const doorW = 2.6;
+
+  // Stone foundation, raised timber floor & front entry steps
+  addPart(root, 'box', mats.stone, [0, 0.3, 0], [width + 0.9, 0.6, depth + 0.9]);
+  addPart(root, 'box', mats.cedar, [0, 0.66, 0], [width + 0.6, 0.14, depth + 0.6]);
+  addPart(root, 'box', mats.stone, [0, 0.2, depth * 0.5 + 0.7], [3.2, 0.4, 0.9]);
+  addPart(root, 'box', mats.stone, [0, 0.48, depth * 0.5 + 0.3], [3.0, 0.36, 0.7]);
+
+  // Back & side walls (solid)
+  const wallMidY = floorY + height * 0.5;
+  addPart(root, 'box', mats.darkTimber, [0, wallMidY, -depth * 0.47], [width, height, 0.22]);
+  addPart(root, 'box', mats.darkTimber, [-width * 0.47, wallMidY, 0], [0.22, height, depth * 0.94]);
+  addPart(root, 'box', mats.darkTimber, [width * 0.47, wallMidY, 0], [0.22, height, depth * 0.94]);
+
+  // Front wall split around an OPEN 2.6 m walkable doorway!
+  const sideW = Math.max(0.8, (width - doorW) * 0.5);
+  const sideOffset = doorW * 0.5 + sideW * 0.5;
+  addPart(root, 'box', mats.shojiGlow, [-sideOffset, wallMidY, depth * 0.47], [sideW, height * 0.85, 0.14], [0, 0, 0], false);
+  addPart(root, 'box', mats.shojiGlow, [sideOffset, wallMidY, depth * 0.47], [sideW, height * 0.85, 0.14], [0, 0, 0], false);
+  // Lintel beam above open doorway
+  addPart(root, 'box', mats.darkTimber, [0, floorY + height - 0.32, depth * 0.47], [doorW + 0.4, 0.64, 0.24]);
+
+  // Vermilion or dark timber corner columns
+  const colMat = interior === 'shrine' || interior === 'temple' ? mats.vermilion : mats.darkTimber;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      addPart(root, 'cylinder', colMat, [sx * width * 0.48, wallMidY, sz * depth * 0.48], [0.24, height + 0.1, 0.24]);
+    }
+  }
+
+  // Overhanging pitched tiled roof
+  const roofBase = floorY + height;
+  const halfSpan = depth * 0.68;
+  addPart(root, 'box', mats.roofTile, [0, roofBase + 0.68, halfSpan * 0.48], [width + 2.4, 0.18, halfSpan * 1.16], [24, 0, 0]);
+  addPart(root, 'box', mats.roofTile, [0, roofBase + 0.68, -halfSpan * 0.48], [width + 2.4, 0.18, halfSpan * 1.16], [-24, 0, 0]);
+  addPart(root, 'box', mats.darkTimber, [0, roofBase + 1.32, 0], [width + 2.55, 0.24, 0.28]);
+
+  // Interior woven tatami floor mat
+  addPart(root, 'box', mats.plaster, [0, floorY + 0.03, -0.2], [width - 1.2, 0.06, depth - 1.4], [0, 0, 0], false);
+
+  // Furnished interior tailored by building role
+  if (interior === 'teahouse' || interior === 'ryokan') {
+    for (const tx of [-width * 0.24, width * 0.24]) {
+      // Low chabudai tea table + teapot + floor cushions (zabuton)
+      addPart(root, 'box', mats.darkTimber, [tx, floorY + 0.42, -0.5], [1.65, 0.09, 1.15]);
+      addPart(root, 'cylinder', mats.bronze, [tx, floorY + 0.56, -0.5], [0.22, 0.18, 0.22]);
+      addPart(root, 'box', mats.redCloth, [tx, floorY + 0.1, -1.45], [0.68, 0.09, 0.68], [0, 0, 0], false);
+      addPart(root, 'box', mats.redCloth, [tx, floorY + 0.1, 0.45], [0.68, 0.09, 0.68], [0, 0, 0], false);
+    }
+    // Glowing andon floor lantern against back wall
+    addPart(root, 'box', mats.darkTimber, [0, floorY + 0.45, -depth * 0.36], [0.46, 0.9, 0.46]);
+    addPart(root, 'box', mats.shojiGlow, [0, floorY + 0.55, -depth * 0.36], [0.38, 0.62, 0.38], [0, 0, 0], false);
+  } else {
+    // Sacred Shrine / Temple Altar, golden mirror (shinkyō), offering box & glowing paper lamps
+    addPart(root, 'box', mats.darkTimber, [0, floorY + 0.55, -depth * 0.32], [3.2, 1.1, 1.15]);
+    addPart(root, 'cylinder', mats.bronze, [0, floorY + 1.55, -depth * 0.32], [0.62, 0.08, 0.62], [90, 0, 0]);
+    addPart(root, 'box', mats.cedar, [0, floorY + 0.48, depth * 0.14], [1.75, 0.85, 0.85]);
+    for (const lx of [-2.2, 2.2]) {
+      addPart(root, 'box', mats.shojiGlow, [lx, floorY + 0.72, -depth * 0.32], [0.44, 0.78, 0.44], [0, 0, 0], false);
+    }
+  }
+
+  if (hasNoren) {
+    for (let i = -1; i <= 1; i++) {
+      addPart(root, 'box', mats.redCloth, [i * 0.82, floorY + height - 0.85, depth * 0.51], [0.68, 0.65, 0.05], [0, 0, 0], false);
+    }
+  }
+
+  return root;
+}
+
+/**
+ * Moored traditional wooden Japanese fishing / ferry boat (Wasen).
+ */
+export function createTraditionalBoat(mats: ArchMaterialPalette, name = 'WoodenBoat'): pc.Entity {
+  const root = new pc.Entity(name);
+  addPart(root, 'box', mats.cedar, [0, 0.25, 0], [1.8, 0.42, 6.2]);
+  addPart(root, 'cone', mats.cedar, [0, 0.42, 3.7], [1.8, 1.6, 1.8], [90, 0, 0]);
+  addPart(root, 'box', mats.darkTimber, [-0.88, 0.58, 0], [0.12, 0.38, 6.0]);
+  addPart(root, 'box', mats.darkTimber, [0.88, 0.58, 0], [0.12, 0.38, 6.0]);
+  addPart(root, 'box', mats.darkTimber, [0, 0.52, -1.2], [1.65, 0.1, 0.45]);
+  addPart(root, 'box', mats.darkTimber, [0, 0.52, 1.2], [1.65, 0.1, 0.45]);
+  // Hanging bow lantern
+  addPart(root, 'cylinder', mats.darkTimber, [0, 1.25, 2.6], [0.08, 1.5, 0.08]);
+  addPart(root, 'sphere', mats.shojiGlow, [0, 1.65, 2.85], [0.34, 0.42, 0.34], [0, 0, 0], false);
+  return root;
+}
+
+/**
+ * Hidden rocky cave grotto / cliff shrine alcove with stone Jizō statue & glowing lantern.
+ */
+export function createHiddenCaveGrotto(mats: ArchMaterialPalette, name = 'HiddenCave'): pc.Entity {
+  const root = new pc.Entity(name);
+  // Natural mossy boulder arch forming recessed cave mouth
+  addPart(root, 'sphere', mats.stone, [-2.4, 1.8, 0], [2.8, 3.8, 3.6]);
+  addPart(root, 'sphere', mats.stone, [2.4, 1.8, 0], [2.8, 3.8, 3.6]);
+  addPart(root, 'sphere', mats.darkStone, [0, 3.7, -0.4], [5.8, 2.2, 4.2]);
+  addPart(root, 'box', mats.darkStone, [0, 1.8, -2.0], [5.4, 3.8, 1.0]);
+  // Recessed stone Jizō / Kannon altar + red bib + warm glowing offering lamp
+  addPart(root, 'box', mats.stone, [0, 0.4, -0.8], [1.6, 0.8, 1.2]);
+  addPart(root, 'cylinder', mats.stone, [0, 1.25, -0.8], [0.46, 0.95, 0.46]);
+  addPart(root, 'sphere', mats.stone, [0, 1.85, -0.8], [0.48, 0.48, 0.48]);
+  addPart(root, 'box', mats.redCloth, [0, 1.48, -0.54], [0.36, 0.28, 0.06], [0, 0, 0], false);
+  addPart(root, 'box', mats.shojiGlow, [-1.1, 0.95, -0.4], [0.35, 0.55, 0.35], [0, 0, 0], false);
+  addPart(root, 'box', mats.shojiGlow, [1.1, 0.95, -0.4], [0.35, 0.55, 0.35], [0, 0, 0], false);
+  return root;
+}
+
+/**
+ * Sunken Zen moss & raked-gravel garden (Kare-sansui) with miniature stone pagoda.
+ */
+export function createZenMossGarden(mats: ArchMaterialPalette, name = 'ZenGarden'): pc.Entity {
+  const root = new pc.Entity(name);
+  addPart(root, 'box', mats.plaster, [0, 0.08, 0], [11.5, 0.16, 8.5], [0, 0, 0], false);
+  addPart(root, 'box', mats.darkStone, [0, 0.22, 4.3], [12.0, 0.32, 0.35]);
+  addPart(root, 'box', mats.darkStone, [0, 0.22, -4.3], [12.0, 0.32, 0.35]);
+  addPart(root, 'sphere', mats.stone, [-2.8, 0.65, -1.2], [1.8, 1.2, 1.4]);
+  addPart(root, 'sphere', mats.stone, [2.6, 0.55, 1.0], [1.4, 0.95, 1.2]);
+  // Miniature 3-tier stone lantern pagoda
+  addPart(root, 'cylinder', mats.stone, [0, 0.8, 0], [0.55, 1.4, 0.55]);
+  addPart(root, 'box', mats.shojiGlow, [0, 1.75, 0], [0.46, 0.46, 0.46], [0, 0, 0], false);
+  addPart(root, 'cone', mats.darkStone, [0, 2.3, 0], [1.45, 0.65, 1.45], [0, 45, 0]);
+  return root;
+}
+
+/**
+ * Open-air wooden village / harbor market stall with awning & wooden crates.
+ */
+export function createMarketStall(mats: ArchMaterialPalette, name = 'MarketStall'): pc.Entity {
+  const root = new pc.Entity(name);
+  for (const sx of [-1.8, 1.8]) {
+    for (const sz of [-1.0, 1.0]) {
+      addPart(root, 'cylinder', mats.darkTimber, [sx, 1.25, sz], [0.12, 2.5, 0.12]);
+    }
+  }
+  addPart(root, 'box', mats.redCloth, [0, 2.55, 0], [4.2, 0.12, 2.6], [12, 0, 0]);
+  addPart(root, 'box', mats.cedar, [0, 0.78, 0.4], [3.6, 0.16, 1.0]);
+  addPart(root, 'box', mats.darkTimber, [-1.1, 0.42, -0.35], [0.85, 0.65, 0.75]);
+  addPart(root, 'box', mats.cedar, [0.95, 0.42, -0.35], [0.85, 0.65, 0.75]);
+  addPart(root, 'sphere', mats.shojiGlow, [-1.6, 2.05, 1.15], [0.28, 0.36, 0.28], [0, 0, 0], false);
+  addPart(root, 'sphere', mats.shojiGlow, [1.6, 2.05, 1.15], [0.28, 0.36, 0.28], [0, 0, 0], false);
+  return root;
+}
+
+/**
  * Single merged bamboo culm + leafy crown mesh for 1-draw-call instanced bamboo valleys.
  */
 export function createMergedBambooMesh(device: pc.GraphicsDevice, registry: ResourceRegistry): pc.Mesh {

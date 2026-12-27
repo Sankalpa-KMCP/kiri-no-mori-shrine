@@ -234,6 +234,74 @@ export const SEVEN_REGION_MANIFEST: WorldManifest = {
   ],
 };
 
+export interface RegionalViewpoint {
+  regionId: RegionId;
+  labelJp: string;
+  labelEn: string;
+  position: { x: number; y: number; z: number };
+  lookAt: { x: number; y: number; z: number };
+  hiddenLandmark: { name: string; x: number; z: number };
+}
+
+export const REGIONAL_VIEWPOINTS: Record<RegionId, RegionalViewpoint> = {
+  kiri_no_mori: {
+    regionId: 'kiri_no_mori',
+    labelJp: '霧の森神社',
+    labelEn: 'Kiri-no-Mori Sanctuary',
+    position: { x: 0, y: 3.1, z: 45.2 },
+    lookAt: { x: 0, y: 4.2, z: 20.0 },
+    hiddenLandmark: { name: 'Eastern Waterfall Grotto', x: 14.5, z: 22.8 },
+  },
+  take_no_sato: {
+    regionId: 'take_no_sato',
+    labelJp: '竹の里・風の村',
+    labelEn: 'Take-no-Sato Bamboo Village',
+    position: { x: -1400, y: 13.4, z: -96 },
+    lookAt: { x: -1408, y: 13.8, z: -126 },
+    hiddenLandmark: { name: 'Sunken Moss Zen Garden', x: -1440, z: -98 },
+  },
+  momiji_pass: {
+    regionId: 'momiji_pass',
+    labelJp: '紅葉峠・黒木城跡',
+    labelEn: 'Kuroki Castle Ruins',
+    position: { x: 1480, y: 31.2, z: -206 },
+    lookAt: { x: 1480, y: 35.5, z: -240 },
+    hiddenLandmark: { name: 'Kannon Cliff Cave Altar', x: 1448, z: -264 },
+  },
+  hakurei_peaks: {
+    regionId: 'hakurei_peaks',
+    labelJp: '白嶺連峰・奥宮',
+    labelEn: 'Hakurei Summit Shrine',
+    position: { x: 120, y: 56.2, z: -2572 },
+    lookAt: { x: 120, y: 57.5, z: -2606 },
+    hiddenLandmark: { name: 'Glacial Meteorite Cairn', x: 150, z: -2626 },
+  },
+  yamabushi_gorge: {
+    regionId: 'yamabushi_gorge',
+    labelJp: '山伏峡・懸造山寺',
+    labelEn: 'Kakezukuri Cliff Temple',
+    position: { x: -1850, y: 36.2, z: -2074 },
+    lookAt: { x: -1850, y: 36.8, z: -2102 },
+    hiddenLandmark: { name: 'Hermit Meditation Cave', x: -1820, z: -2078 },
+  },
+  lake_kagami: {
+    regionId: 'lake_kagami',
+    labelJp: '鏡湖・水の宮',
+    labelEn: 'Lake Kagami Floating Torii',
+    position: { x: -612, y: 9.8, z: 2116 },
+    lookAt: { x: -572, y: 9.2, z: 2100 },
+    hiddenLandmark: { name: 'Submerged Stone Torii Cove', x: -608, z: 2142 },
+  },
+  shio_no_ura: {
+    regionId: 'shio_no_ura',
+    labelJp: '潮の浦港',
+    labelEn: 'Shio-no-Ura Harbor Town',
+    position: { x: 1350, y: 7.2, z: 2852 },
+    lookAt: { x: 1352, y: 8.5, z: 2816 },
+    hiddenLandmark: { name: 'Tide-Pool Sea-Arch Shrine', x: 1396, z: 2856 },
+  },
+};
+
 /**
  * Resolves the active geographical region for any world (x, z) coordinate.
  */
