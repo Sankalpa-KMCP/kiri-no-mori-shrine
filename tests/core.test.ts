@@ -16,7 +16,17 @@ import {
   registerWalkableZone,
 } from '../src/world/TerrainMath';
 import { SpatialHashGrid } from '../src/world/SpatialHash';
-import { DEFAULT_64KM2_STREAMING_CONFIG, WorldStreamingPlanner } from '../src/world/StreamingPlanner';
+import {
+  DEFAULT_64KM2_STREAMING_CONFIG,
+  WorldStreamingPlanner,
+  createStreamingConfig,
+} from '../src/world/StreamingPlanner';
+import {
+  CHUNK_MAX_BOULDERS,
+  CHUNK_MAX_CEDARS,
+  CHUNK_MAX_MAPLES,
+  generateChunkData,
+} from '../src/world/ChunkGenerator';
 import { AdaptiveQualityGovernor } from '../src/graphics/AdaptiveQuality';
 
 describe('Noise utilities', () => {
@@ -62,6 +72,18 @@ describe('TerrainMath', () => {
     expect(getPathCenterX(40)).toBe(0);
   });
 
+  it('keeps outer wilderness terrain bounded across the entire 64 km² world', () => {
+    const sampleCoords = [-3990, -2000, -960, -256, 0, 256, 960, 2000, 3990];
+    for (const x of sampleCoords) {
+      for (const z of sampleCoords) {
+        const y = getTerrainHeight(x, z);
+        expect(Number.isFinite(y)).toBe(true);
+        expect(y).toBeGreaterThan(-2);
+        expect(y).toBeLessThan(70);
+      }
+    }
+  });
+
   it('honors registered elevated walkable zones', () => {
     registerWalkableZone({
       minX: -5,
@@ -98,11 +120,45 @@ describe('SpatialHashGrid', () => {
   });
 });
 
-describe('WorldStreamingPlanner (64 km²+ architecture)', () => {
+describe('WorldStreamingPlanner (4 / 16 / 64 km² boundaries & predictive streaming)', () => {
+  it('computes exact symmetric cell boundaries for 4, 16, and 64 km² worlds', () => {
+    const cases = [
+      { area: 4 as const, side: 2000, half: 1000, minCell: -8, maxCell: 7, cellsPerAxis: 16, totalCells: 256 },
+      { area: 16 as const, side: 4000, half: 2000, minCell: -16, maxCell: 15, cellsPerAxis: 32, totalCells: 1024 },
+      { area: 64 as const, side: 8000, half: 4000, minCell: -32, maxCell: 31, cellsPerAxis: 64, totalCells: 4096 },
+    ];
+    for (const c of cases) {
+      const planner = new WorldStreamingPlanner(createStreamingConfig(c.area));
+      const b = planner.getBounds();
+      expect(b.sideMeters).toBe(c.side);
+      expect(b.halfMeters).toBe(c.half);
+      expect(b.minCell).toBe(c.minCell);
+      expect(b.maxCell).toBe(c.maxCell);
+      expect(b.cellsPerAxis).toBe(c.cellsPerAxis);
+      expect(b.totalCells).toBe(c.totalCells);
+      expect(planner.isCellInBounds(c.minCell, c.minCell)).toBe(true);
+      expect(planner.isCellInBounds(c.maxCell, c.maxCell)).toBe(true);
+      expect(planner.isCellInBounds(c.minCell - 1, 0)).toBe(false);
+      expect(planner.isCellInBounds(0, c.maxCell + 1)).toBe(false);
+
+      // Verify clamping keeps player safely inside world bounds
+      const clamped = planner.clampWorldPosition(c.half + 500, -c.half - 500, 8);
+      expect(clamped.x).toBe(c.half - 8);
+      expect(clamped.z).toBe(-(c.half - 8));
+
+      // Corner cell query returns valid bounded subset (16 cells at corner for lod2Radius=3)
+      const cornerDesired = planner.computeDesiredCells(-c.half + 1, -c.half + 1);
+      expect(cornerDesired.size).toBe(16);
+      for (const spec of cornerDesired.values()) {
+        expect(planner.isCellInBounds(spec.cx, spec.cz)).toBe(true);
+      }
+    }
+  });
+
   it('maintains bounded 49 active cells across a 64 km² world and shifts floating origin', () => {
     const planner = new WorldStreamingPlanner(DEFAULT_64KM2_STREAMING_CONFIG);
     expect(planner.sideMeters).toBe(8000);
-    expect(planner.totalCells).toBeGreaterThanOrEqual(3969);
+    expect(planner.totalCells).toBe(4096);
 
     const desired = planner.computeDesiredCells(0, 0);
     expect(desired.size).toBe(49);
@@ -116,8 +172,51 @@ describe('WorldStreamingPlanner (64 km²+ architecture)', () => {
     expect(diff.originShifted).toBe(true);
     expect(diff.originX).toBe(640);
     expect(diff.originZ).toBe(-640);
+    expect(planner.getOriginRebaseCount()).toBe(1);
     expect(planner.worldToLocal(645, -638)).toEqual({ x: 5, z: 2 });
     expect(planner.getActiveCount()).toBe(49);
+  });
+
+  it('prioritizes predictive chunks ahead of player velocity', () => {
+    const planner = new WorldStreamingPlanner(createStreamingConfig(64));
+    // Moving strongly in +X direction (40 m/s): first mounted cell should be in +X half
+    const diff = planner.step(0, 0, 1, 40, 0);
+    expect(diff.toMount.length).toBe(1);
+    expect(diff.toMount[0].cx).toBeGreaterThanOrEqual(0);
+    expect(diff.toMount[0].lod).toBe(0);
+  });
+});
+
+describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', () => {
+  it('stitches adjacent chunk boundaries seamlessly with zero height crack', () => {
+    const left = generateChunkData({ reqId: 1, key: '2,2', cx: 2, cz: 2, lod: 0, cellSizeMeters: 128 });
+    const right = generateChunkData({ reqId: 2, key: '3,2', cx: 3, cz: 2, lod: 0, cellSizeMeters: 128 });
+    const segs = 24;
+    const row = segs + 1;
+    for (let iz = 0; iz <= segs; iz++) {
+      const leftEastY = left.positions[(iz * row + segs) * 3 + 1];
+      const rightWestY = right.positions[(iz * row + 0) * 3 + 1];
+      expect(leftEastY).toBeCloseTo(rightWestY, 5);
+    }
+  });
+
+  it('scales terrain tessellation, vegetation counts, and colliders cleanly by LOD', () => {
+    const lod0 = generateChunkData({ reqId: 1, key: '4,-3', cx: 4, cz: -3, lod: 0, cellSizeMeters: 128 });
+    const lod1 = generateChunkData({ reqId: 2, key: '4,-3', cx: 4, cz: -3, lod: 1, cellSizeMeters: 128 });
+    const lod2 = generateChunkData({ reqId: 3, key: '4,-3', cx: 4, cz: -3, lod: 2, cellSizeMeters: 128 });
+
+    expect(lod0.indices.length).toBe(24 * 24 * 6);
+    expect(lod1.indices.length).toBe(12 * 12 * 6);
+    expect(lod2.indices.length).toBe(6 * 6 * 6);
+
+    expect(lod0.cedarCount).toBeLessThanOrEqual(CHUNK_MAX_CEDARS);
+    expect(lod0.mapleCount).toBeLessThanOrEqual(CHUNK_MAX_MAPLES);
+    expect(lod0.boulderCount).toBeLessThanOrEqual(CHUNK_MAX_BOULDERS);
+    expect(lod0.colliderCount).toBeGreaterThan(0);
+    expect(lod1.colliderCount).toBe(0);
+    expect(lod2.colliderCount).toBe(0);
+    expect(lod2.mapleCount).toBe(0);
+    expect(lod2.boulderCount).toBe(0);
   });
 });
 
