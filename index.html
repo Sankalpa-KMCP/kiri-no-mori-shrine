@@ -146,19 +146,22 @@
         </section>
 
         <footer class="hud-footer">
-          <div style="margin-bottom:8px;">
-            <button id="btn-open-map" class="map-open-btn" style="width:100%;">🗺 World Map &amp; Fast Travel (<kbd>G</kbd>)</button>
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <button id="btn-open-map" class="map-open-btn" style="flex:1;">🗺 Map (<kbd>G</kbd>)</button>
+            <button id="btn-save-progress" class="map-open-btn" title="Save Progress">Save</button>
+            <button id="btn-reset-progress" class="map-open-btn" title="Reset Save">Reset</button>
+          </div>
+          <div id="exploration-progress" style="font-size:0.68rem;color:var(--text-secondary);margin-bottom:6px;">
+            Discovered: <b>0 / 14</b> landmarks
           </div>
           <div class="key-hints">
             <span><kbd>WASD</kbd> Move</span>
-            <span><kbd>Space</kbd> Jump/Swim</span>
-            <span><kbd>Ctrl</kbd> Dive</span>
+            <span><kbd>Space</kbd> Jump/Climb</span>
+            <span><kbd>V</kbd> Ride/Board</span>
             <span><kbd>G</kbd> Map</span>
             <span><kbd>E</kbd> Door</span>
             <span><kbd>F</kbd> Fly</span>
-            <span><kbd>1–5</kbd> Views</span>
             <span><kbd>P</kbd> Stats</span>
-            <span><kbd>H</kbd> HUD</span>
             <span><kbd>M</kbd> Audio</span>
           </div>
         </footer>
@@ -214,12 +217,27 @@
         </div>
       </div>
 
-      <!-- Mobile quick flight / jump / map buttons -->
+      <!-- Compact live HUD Minimap & Compass -->
+      <div id="minimap-wrap" title="Open Full World Map (G)">
+        <canvas id="minimap-canvas" width="112" height="112"></canvas>
+        <span class="minimap-n">N</span>
+      </div>
+
+      <!-- Landmark Discovery Toast -->
+      <div id="discovery-toast" class="hidden" role="status"></div>
+
+      <!-- Vehicle / Transport Mount Prompt -->
+      <button id="transport-prompt" class="hidden" aria-label="Mount or Dismount">
+        <span id="transport-prompt-label">Ride</span> · <kbd>V</kbd> / Tap
+      </button>
+
+      <!-- Mobile quick flight / jump / ride / map buttons -->
       <div id="mobile-actions" aria-label="Quick Actions">
         <div id="mobile-fly-alt" class="hidden">
           <button id="btn-fly-up" aria-label="Ascend">▲</button>
           <button id="btn-fly-down" aria-label="Descend">▼</button>
         </div>
+        <button id="btn-mobile-ride" class="hidden" aria-label="Ride or Board">Ride</button>
         <button id="btn-mobile-map" aria-label="Open World Map">Map</button>
         <button id="btn-mobile-jump" aria-label="Jump or Swim Up">Jump</button>
         <button id="btn-mobile-fly" aria-label="Toggle Free-Fly">Fly</button>

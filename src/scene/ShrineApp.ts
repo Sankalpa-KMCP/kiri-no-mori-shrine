@@ -27,8 +27,11 @@ import { buildStoneLanterns } from '../world/Lanterns';
 import { buildVegetation } from '../world/Vegetation';
 import { sampleBiome } from '../world/Biomes';
 import { getTerrainHeight, getWalkHeight } from '../world/TerrainMath';
-import { REGIONAL_VIEWPOINTS, RegionId, SEVEN_REGION_MANIFEST, getRegionAt } from '../world/WorldManifest';
+import { SEVEN_REGION_MANIFEST, REGIONAL_VIEWPOINTS, RegionId, getRegionAt } from '../world/WorldManifest';
 import { getBridgeCrossings } from '../world/RoadAndRiverNetwork';
+import { TransportKind, TransportSystem } from '../world/TransportSystem';
+import { ExplorationTracker } from '../world/ExplorationTracker';
+import { clearGameState, loadGameState, saveGameState } from '../utils/SaveSystem';
 import { PlayerController } from '../controls/PlayerController';
 import { MobileJoystick } from '../controls/MobileJoystick';
 import { AmbientAudio } from '../audio/AmbientAudio';
@@ -50,6 +53,8 @@ export class ShrineApp {
   private readonly coreWorldRoot: pc.Entity;
   private coreStaticBatchMis: pc.MeshInstance[] = [];
   private readonly streamingEngine: WorldStreamingEngine;
+  private readonly transport: TransportSystem;
+  private readonly exploration: ExplorationTracker;
   private readonly atmosphere: AtmosphereSystem;
   private readonly weather: WeatherSystem;
   private readonly coreTerrain: ReturnType<typeof buildCoreTerrain>;
@@ -66,6 +71,15 @@ export class ShrineApp {
 
   private readonly appContainer: HTMLElement;
   private readonly underwaterOverlayEl = document.getElementById('underwater-overlay');
+  private readonly minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
+  private readonly discoveryToastEl = document.getElementById('discovery-toast');
+  private readonly explorationProgressEl = document.getElementById('exploration-progress');
+  private readonly transportPromptEl = document.getElementById('transport-prompt');
+  private readonly transportPromptLabelEl = document.getElementById('transport-prompt-label');
+  private readonly mobileRideBtn = document.getElementById('btn-mobile-ride');
+  private lastMinimapUpdateMs = 0;
+  private discoveryToastTimer = 0;
+  private currentQuality: QualityPreset = 'high';
   private readonly doorPromptEl = document.getElementById('door-prompt');
   private readonly doorPromptLabelEl = document.getElementById('door-prompt-label');
   private readonly locJpEl = document.getElementById('loc-jp');
@@ -152,6 +166,9 @@ export class ShrineApp {
       this.spatialHash,
       worldAreaKm2
     );
+    this.transport = new TransportSystem(this.worldRoot, textures, this.registry, this.spatialHash);
+    const saved = params.get('nosave') === '1' ? null : loadGameState();
+    this.exploration = new ExplorationTracker(saved?.discoveredIds ?? []);
     onProgress?.(90);
 
     // 8. Visual-Parity Atmosphere (Sky Dome, 24h Day/Night, Fog, Clouds, Underwater) & Weather/Seasons
@@ -192,19 +209,55 @@ export class ShrineApp {
       onAudioToggle: () => this.audio.toggle(),
       onDoorToggle: () => this.arch.door.toggle(() => this.audio.playDoorSlide()),
       onMapToggle: () => this.worldMap.toggle(),
+      onTransportToggle: () => this.handleTransportToggle(),
+      onSaveProgress: () => {
+        this.saveProgress();
+        this.showToast('Progress & settings saved locally');
+      },
+      onResetProgress: () => {
+        this.resetProgress();
+        this.showToast('Saved progress cleared');
+      },
     });
     this.hud.setPointerLocked(false);
 
-    this.worldMap = new WorldMapController({
-      onFastTravelRegion: (regionId) => this.visitRegion(regionId),
-      onFastTravelCoords: (wx, wz) => {
-        this.player.teleportWorld(wx, wz);
-        const pos = this.player.getPosition();
-        this.streamingEngine.update(pos.x, pos.z, 0, 0, this.elapsedTime);
-        const origin = this.streamingEngine.getOrigin();
-        this.player.setOriginOffset(origin.x, origin.z);
+    this.worldMap = new WorldMapController(
+      {
+        onFastTravelRegion: (regionId) => this.visitRegion(regionId),
+        onFastTravelCoords: (wx, wz) => {
+          this.transport.dismount();
+          this.player.teleportWorld(wx, wz);
+          const pos = this.player.getPosition();
+          this.streamingEngine.update(pos.x, pos.z, 0, 0, this.elapsedTime);
+          const origin = this.streamingEngine.getOrigin();
+          this.player.setOriginOffset(origin.x, origin.z);
+        },
+        onMarkersChange: () => this.saveProgress(),
       },
-    });
+      saved?.customMarkers ?? []
+    );
+
+    document.getElementById('minimap-wrap')?.addEventListener('click', () => this.worldMap.toggle());
+    this.transportPromptEl?.addEventListener('click', () => this.handleTransportToggle());
+
+    // Restore saved settings & position if available (and no explicit URL view override)
+    if (saved) {
+      this.weather.setSeason(saved.settings.season, true);
+      this.hud.setActiveSeason(saved.settings.season);
+      this.weather.setWeather(saved.settings.weather, true);
+      this.hud.setActiveWeather(saved.settings.weather);
+      this.atmosphere.setTimeHours(saved.settings.timeHours, true);
+      this.atmosphere.setDayCycleEnabled(saved.settings.dayCycleEnabled);
+      this.hud.updateTimeDisplay(saved.settings.timeHours);
+      this.setQuality(saved.settings.quality);
+      this.hud.setActiveQuality(saved.settings.quality);
+      this.graphics.setBloomEnabled(saved.settings.bloom);
+      this.graphics.setAdaptiveEnabled(saved.settings.adaptive);
+      if (!params.get('view')) {
+        this.player.teleportWorld(saved.playerPos[0], saved.playerPos[2], saved.playerPos[1]);
+      }
+    }
+    this.updateExplorationUI();
 
     this.doorPromptEl?.addEventListener('click', this.onDoorPromptClick);
     this.initMobileControls();
@@ -291,6 +344,25 @@ export class ShrineApp {
       isGrounded: () => this.player.isGrounded(),
       isSwimming: () => this.player.isSwimming(),
       isUnderwater: () => this.player.isUnderwater(),
+      isClimbing: () => this.player.isClimbing(),
+      mountVehicle: (kind: TransportKind) => {
+        const ok = this.transport.mountByKind(kind, this.player.getPosition());
+        const st = this.transport.getActiveTransport();
+        if (ok && st) this.player.setVehiclePose(st.pos);
+        return ok;
+      },
+      dismountVehicle: () => {
+        const exit = this.transport.dismount();
+        if (exit) this.player.teleportWorld(exit.x, exit.z, exit.y);
+      },
+      getActiveTransport: () => this.transport.getActiveTransport(),
+      addCustomMarker: (x: number, z: number, label?: string) => this.worldMap.addCustomMarker(x, z, label),
+      getCustomMarkers: () => this.worldMap.getCustomMarkers(),
+      clearCustomMarkers: () => this.worldMap.clearCustomMarkers(),
+      getExploration: () => this.exploration.getSnapshot(),
+      saveProgress: () => this.saveProgress(),
+      loadSavedProgress: () => loadGameState(),
+      resetProgress: () => this.resetProgress(),
       setMapVisible: (v: boolean) => this.worldMap.setVisible(v),
       setMapZoom: (z: number) => this.worldMap.setZoom(z),
       getMapZoom: () => this.worldMap.getZoom(),
@@ -415,6 +487,7 @@ export class ShrineApp {
   private visitRegion(regionId: RegionId): void {
     const vp = REGIONAL_VIEWPOINTS[regionId];
     if (!vp) return;
+    this.transport.dismount();
     this.player.snapCamera(vp.position, vp.lookAt, 'walk');
     this.streamingEngine.update(vp.position.x, vp.position.z, 0, 0, this.elapsedTime);
     const origin = this.streamingEngine.getOrigin();
@@ -422,7 +495,58 @@ export class ShrineApp {
     this.hud.setActiveMode('walk');
   }
 
+  private handleTransportToggle(): void {
+    if (this.transport.isMounted()) {
+      const exit = this.transport.dismount();
+      if (exit) this.player.teleportWorld(exit.x, exit.z, exit.y);
+    } else {
+      this.transport.toggleMountNear(this.player.getPosition());
+    }
+  }
+
+  private saveProgress(): boolean {
+    const p = this.player.getPosition();
+    return saveGameState({
+      version: 1,
+      savedAt: new Date().toISOString(),
+      playerPos: [Number(p.x.toFixed(2)), Number(p.y.toFixed(2)), Number(p.z.toFixed(2))],
+      playerYaw: Number(this.player.getYaw().toFixed(3)),
+      discoveredIds: this.exploration.getSnapshot().discoveredIds,
+      customMarkers: this.worldMap.getCustomMarkers(),
+      settings: {
+        season: this.weather.getSeason(),
+        weather: this.weather.getRequestedWeather(),
+        timeHours: this.atmosphere.getTimeHours(),
+        dayCycleEnabled: this.atmosphere.isDayCycleEnabled(),
+        quality: this.currentQuality,
+        bloom: this.graphics.isBloomEnabled(),
+        adaptive: this.graphics.adaptive.isEnabled(),
+      },
+    });
+  }
+
+  private resetProgress(): boolean {
+    this.exploration.reset();
+    this.worldMap.clearCustomMarkers();
+    this.updateExplorationUI();
+    return clearGameState();
+  }
+
+  private updateExplorationUI(): void {
+    if (!this.explorationProgressEl) return;
+    const s = this.exploration.getSnapshot();
+    this.explorationProgressEl.innerHTML = `Discovered: <b>${s.discoveredCount} / ${s.totalCount}</b> (${s.percent}%)`;
+  }
+
+  private showToast(msg: string): void {
+    if (!this.discoveryToastEl) return;
+    this.discoveryToastEl.textContent = msg;
+    this.discoveryToastEl.classList.remove('hidden');
+    this.discoveryToastTimer = 3.2;
+  }
+
   private setQuality(q: QualityPreset): void {
+    this.currentQuality = q;
     this.graphics.setQuality(q);
     this.atmosphere.setQuality(q);
     this.hud.setBloomChecked(this.graphics.isBloomEnabled());
@@ -450,6 +574,10 @@ export class ShrineApp {
     mapBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.worldMap.toggle();
+    });
+    this.mobileRideBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.handleTransportToggle();
     });
     jumpBtn?.addEventListener('touchstart', (e) => {
       e.preventDefault();
@@ -585,12 +713,55 @@ export class ShrineApp {
     this.diagnostics.recordFrame(frameMs);
     this.graphics.updateAdaptive(frameMs);
 
-    this.player.update(dt);
+    const wPre = this.weather.getSnapshot(this.atmosphere.getTimeHours(), this.atmosphere.isDayCycleEnabled());
+    const moveIn = this.player.getMoveInputs();
+    const activeVeh = this.transport.update(
+      dt,
+      this.elapsedTime,
+      moveIn.fwd,
+      moveIn.right,
+      moveIn.sprint,
+      this.player.getYaw(),
+      this.player.getWorldHalfBounds(),
+      wPre.rainIntensity
+    );
+    if (activeVeh) {
+      this.player.setVehiclePose(activeVeh.pos);
+    } else {
+      this.player.update(dt);
+    }
     const camPos = this.player.getPosition();
     const camVel = this.player.getVelocity();
 
+    // Landmark discovery & exploration tracking
+    const newlyFound = this.exploration.update(camPos.x, camPos.z);
+    if (newlyFound.length > 0) {
+      this.updateExplorationUI();
+      this.showToast(`Discovered: ${newlyFound[0].name}`);
+      this.saveProgress();
+    }
+    if (this.discoveryToastTimer > 0) {
+      this.discoveryToastTimer -= dt;
+      if (this.discoveryToastTimer <= 0) {
+        this.discoveryToastEl?.classList.add('hidden');
+      }
+    }
+
+    // Update Ride / Board prompt for nearby vehicles
+    const nearVeh = this.transport.findNearbyPrompt(camPos.x, camPos.z);
+    const showRidePrompt = Boolean(activeVeh || nearVeh);
+    if (this.transportPromptEl && this.transportPromptLabelEl) {
+      this.transportPromptEl.classList.toggle('hidden', !showRidePrompt);
+      if (activeVeh) this.transportPromptLabelEl.textContent = `Dismount ${activeVeh.label}`;
+      else if (nearVeh) this.transportPromptLabelEl.textContent = nearVeh.label;
+    }
+    this.mobileRideBtn?.classList.toggle('hidden', !showRidePrompt);
+    if (this.mobileRideBtn) {
+      this.mobileRideBtn.textContent = activeVeh ? 'Exit' : 'Ride';
+    }
+
     // Advance 128 m chunk streaming, predictive worker dispatch, and floating-origin rebasing
-    const originShifted = this.streamingEngine.update(camPos.x, camPos.z, camVel.x, camVel.z, this.elapsedTime);
+    const originShifted = this.streamingEngine.update(camPos.x, camPos.z, camVel.x, camVel.z, this.elapsedTime, wPre.rainIntensity);
     if (originShifted) {
       const origin = this.streamingEngine.getOrigin();
       this.player.setOriginOffset(origin.x, origin.z);
@@ -641,6 +812,10 @@ export class ShrineApp {
     this.updateLocationBadge();
     if (this.worldMap.isVisible()) {
       this.worldMap.render(camPos, this.player.getYaw());
+    }
+    if (this.minimapCanvas && now - this.lastMinimapUpdateMs > 200) {
+      this.lastMinimapUpdateMs = now;
+      this.worldMap.renderMinimap(this.minimapCanvas, camPos, this.player.getYaw());
     }
 
     this.graphics.app.update(dt);

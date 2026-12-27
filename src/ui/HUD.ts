@@ -15,6 +15,9 @@ export interface HUDCallbacks {
   onAudioToggle: () => boolean;
   onDoorToggle?: () => void;
   onMapToggle?: () => void;
+  onTransportToggle?: () => void;
+  onSaveProgress?: () => void;
+  onResetProgress?: () => void;
 }
 
 export class HUDController {
@@ -116,6 +119,8 @@ export class HUDController {
 
     document.getElementById('btn-hud-collapse')!.addEventListener('click', () => this.setCollapsed(true));
     document.getElementById('btn-open-map')?.addEventListener('click', () => this.callbacks.onMapToggle?.());
+    document.getElementById('btn-save-progress')?.addEventListener('click', () => this.callbacks.onSaveProgress?.());
+    document.getElementById('btn-reset-progress')?.addEventListener('click', () => this.callbacks.onResetProgress?.());
     this.restoreEl.addEventListener('click', () => this.setCollapsed(false));
   }
 
@@ -142,6 +147,8 @@ export class HUDController {
       this.setAudioState(this.callbacks.onAudioToggle());
     } else if (e.code === 'KeyG' || k === 'g') {
       this.callbacks.onMapToggle?.();
+    } else if (e.code === 'KeyV' || k === 'v') {
+      this.callbacks.onTransportToggle?.();
     } else if (e.code === 'KeyP' || k === 'p') {
       const visible = this.callbacks.onDiagnosticsToggle();
       this.diagToggle.checked = visible;

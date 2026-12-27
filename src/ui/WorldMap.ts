@@ -1,5 +1,6 @@
 import { Vec3Like } from '../types';
 import { clamp } from '../utils/Noise';
+import { CustomMapMarker } from '../utils/SaveSystem';
 import { getTerrainHeight } from '../world/TerrainMath';
 import { sampleBiome } from '../world/Biomes';
 import { WORLD_SPLINES } from '../world/RoadAndRiverNetwork';
@@ -14,6 +15,7 @@ import {
 export interface WorldMapCallbacks {
   onFastTravelRegion: (regionId: RegionId) => void;
   onFastTravelCoords: (wx: number, wz: number) => void;
+  onMarkersChange?: (markers: CustomMapMarker[]) => void;
 }
 
 /**
@@ -41,10 +43,33 @@ export class WorldMapController {
   private lastPy = 0;
 
   private readonly halfWorld = 4000; // 64 km² = [-4000, +4000]
+  private customMarkers: CustomMapMarker[] = [];
 
-  constructor(private readonly callbacks: WorldMapCallbacks) {
+  constructor(private readonly callbacks: WorldMapCallbacks, initialMarkers: CustomMapMarker[] = []) {
+    this.customMarkers = [...initialMarkers];
     this.buildRegionButtons();
     this.bindEvents();
+  }
+
+  getCustomMarkers(): CustomMapMarker[] {
+    return [...this.customMarkers];
+  }
+
+  addCustomMarker(x: number, z: number, label?: string): CustomMapMarker {
+    const marker: CustomMapMarker = {
+      id: `m_${Date.now()}_${this.customMarkers.length}`,
+      x: Math.round(x),
+      z: Math.round(z),
+      label: label ?? `Waypoint ${this.customMarkers.length + 1}`,
+    };
+    this.customMarkers.push(marker);
+    this.callbacks.onMarkersChange?.(this.getCustomMarkers());
+    return marker;
+  }
+
+  clearCustomMarkers(): void {
+    this.customMarkers = [];
+    this.callbacks.onMarkersChange?.([]);
   }
 
   isVisible(): boolean {
@@ -141,6 +166,12 @@ export class WorldMapController {
       const sx = ((e.clientX - rect.left) / rect.width) * this.canvas.width;
       const sy = ((e.clientY - rect.top) / rect.height) * this.canvas.height;
       const { wx, wz } = this.screenToWorld(sx, sy);
+
+      // Shift+Click places a custom waypoint marker instead of fast-traveling
+      if (e.shiftKey) {
+        this.addCustomMarker(wx, wz);
+        return;
+      }
 
       // Snap to nearest regional landmark pin if clicked within ~360 m / zoom
       const hitRadius = 380 / this.zoom;
@@ -289,6 +320,22 @@ export class WorldMapController {
       ctx.fillText(label, sx, sy - 13);
     }
 
+    // Draw Custom Waypoint Markers (cyan/gold diamonds)
+    for (const m of this.customMarkers) {
+      const { sx, sy } = this.worldToScreen(m.x, m.z);
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 6);
+      ctx.lineTo(sx + 6, sy);
+      ctx.lineTo(sx, sy + 6);
+      ctx.lineTo(sx - 6, sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
     // Draw Live Player Position & Facing Arrow
     const p = this.worldToScreen(playerPos.x, playerPos.z);
     ctx.save();
@@ -305,6 +352,76 @@ export class WorldMapController {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Renders the compact live HUD Minimap centered on the player (reuses the baked terrain bitmap).
+   */
+  renderMinimap(miniCanvas: HTMLCanvasElement, playerPos: Vec3Like, playerYaw: number): void {
+    const ctx = miniCanvas.getContext('2d');
+    if (!ctx) return;
+    if (!this.terrainBitmap) {
+      this.terrainBitmap = this.bakeTerrainBitmap();
+    }
+    const w = miniCanvas.width;
+    const h = miniCanvas.height;
+    const viewRadius = 520; // Shows 1,040 m × 1,040 m local neighborhood
+    const pxPerMeter = w / (viewRadius * 2);
+
+    ctx.fillStyle = '#0c141b';
+    ctx.fillRect(0, 0, w, h);
+
+    // Draw local crop of the baked 64 km² terrain bitmap
+    const bm = this.terrainBitmap;
+    const uCenter = (playerPos.x + this.halfWorld) / (this.halfWorld * 2);
+    const vCenter = (playerPos.z + this.halfWorld) / (this.halfWorld * 2);
+    const uSpan = (viewRadius * 2) / (this.halfWorld * 2);
+    ctx.drawImage(
+      bm,
+      (uCenter - uSpan * 0.5) * bm.width,
+      (vCenter - uSpan * 0.5) * bm.height,
+      uSpan * bm.width,
+      uSpan * bm.height,
+      0,
+      0,
+      w,
+      h
+    );
+
+    // Draw nearby regional & custom markers
+    for (const m of this.customMarkers) {
+      const dx = (m.x - playerPos.x) * pxPerMeter;
+      const dz = (m.z - playerPos.z) * pxPerMeter;
+      if (Math.abs(dx) < w * 0.5 && Math.abs(dz) < h * 0.5) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(w * 0.5 + dx - 3, h * 0.5 + dz - 3, 6, 6);
+      }
+    }
+    for (const reg of SEVEN_REGION_MANIFEST.regions) {
+      const vp = REGIONAL_VIEWPOINTS[reg.id];
+      const dx = (vp.position.x - playerPos.x) * pxPerMeter;
+      const dz = (vp.position.z - playerPos.z) * pxPerMeter;
+      if (Math.abs(dx) < w * 0.48 && Math.abs(dz) < h * 0.48) {
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(w * 0.5 + dx, h * 0.5 + dz, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Center player heading arrow
+    ctx.save();
+    ctx.translate(w * 0.5, h * 0.5);
+    ctx.rotate(-playerYaw);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.lineTo(4, 5);
+    ctx.lineTo(0, 2.5);
+    ctx.lineTo(-4, 5);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 }
