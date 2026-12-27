@@ -31,12 +31,14 @@ import { SEVEN_REGION_MANIFEST, REGIONAL_VIEWPOINTS, RegionId, getRegionAt } fro
 import { getBridgeCrossings } from '../world/RoadAndRiverNetwork';
 import { TransportKind, TransportSystem } from '../world/TransportSystem';
 import { ExplorationTracker } from '../world/ExplorationTracker';
-import { clearGameState, loadGameState, saveGameState } from '../utils/SaveSystem';
+import { WildlifeSystem } from '../world/WildlifeSystem';
+import { WILDLIFE_SPECIES_CATALOG } from '../world/WildlifeRules';
+import { CustomMapMarker, clearGameState, loadGameState, saveGameState } from '../utils/SaveSystem';
 import { PlayerController } from '../controls/PlayerController';
 import { MobileJoystick } from '../controls/MobileJoystick';
 import { AmbientAudio } from '../audio/AmbientAudio';
 import { HUDController } from '../ui/HUD';
-import { WorldMapController } from '../ui/WorldMap';
+import type { WorldMapController } from '../ui/WorldMap';
 
 /**
  * PlayCanvas Foundation Application Orchestrator for Kiri-no-Mori Shrine.
@@ -55,6 +57,8 @@ export class ShrineApp {
   private readonly streamingEngine: WorldStreamingEngine;
   private readonly transport: TransportSystem;
   private readonly exploration: ExplorationTracker;
+  private readonly wildlife: WildlifeSystem;
+  private readonly travelerAvatar: pc.Entity;
   private readonly atmosphere: AtmosphereSystem;
   private readonly weather: WeatherSystem;
   private readonly coreTerrain: ReturnType<typeof buildCoreTerrain>;
@@ -66,7 +70,9 @@ export class ShrineApp {
   private readonly player: PlayerController;
   private readonly audio: AmbientAudio;
   private readonly hud: HUDController;
-  private readonly worldMap: WorldMapController;
+  private worldMap: WorldMapController | null = null;
+  private worldMapPromise: Promise<WorldMapController> | null = null;
+  private pendingInitialMarkers: CustomMapMarker[] = [];
   private mobileJoystick: MobileJoystick | null = null;
 
   private readonly appContainer: HTMLElement;
@@ -77,6 +83,7 @@ export class ShrineApp {
   private readonly transportPromptEl = document.getElementById('transport-prompt');
   private readonly transportPromptLabelEl = document.getElementById('transport-prompt-label');
   private readonly mobileRideBtn = document.getElementById('btn-mobile-ride');
+  private readonly mobileDiveBtn = document.getElementById('btn-mobile-dive');
   private lastMinimapUpdateMs = 0;
   private discoveryToastTimer = 0;
   private currentQuality: QualityPreset = 'high';
@@ -169,6 +176,16 @@ export class ShrineApp {
     this.transport = new TransportSystem(this.worldRoot, textures, this.registry, this.spatialHash);
     const saved = params.get('nosave') === '1' ? null : loadGameState();
     this.exploration = new ExplorationTracker(saved?.discoveredIds ?? []);
+    this.wildlife = new WildlifeSystem(
+      graphics.app,
+      this.worldRoot,
+      this.registry,
+      isMobile,
+      saved?.observedWildlife ?? []
+    );
+    this.travelerAvatar = this.createTravelerAvatar(this.registry);
+    this.worldRoot.addChild(this.travelerAvatar);
+    this.pendingInitialMarkers = saved?.customMarkers ?? [];
     onProgress?.(90);
 
     // 8. Visual-Parity Atmosphere (Sky Dome, 24h Day/Night, Fog, Clouds, Underwater) & Weather/Seasons
@@ -208,8 +225,12 @@ export class ShrineApp {
       onDiagnosticsToggle: () => this.diagnostics.toggle(),
       onAudioToggle: () => this.audio.toggle(),
       onDoorToggle: () => this.arch.door.toggle(() => this.audio.playDoorSlide()),
-      onMapToggle: () => this.worldMap.toggle(),
+      onMapToggle: () => { void this.ensureWorldMap().then((m) => m.toggle()); },
       onTransportToggle: () => this.handleTransportToggle(),
+      onPerspectiveToggle: () => {
+        const next = this.player.toggleCameraPerspective();
+        this.showToast(next === 'third' ? '3rd-Person Camera (C)' : '1st-Person Camera (C)');
+      },
       onSaveProgress: () => {
         this.saveProgress();
         this.showToast('Progress & settings saved locally');
@@ -221,23 +242,12 @@ export class ShrineApp {
     });
     this.hud.setPointerLocked(false);
 
-    this.worldMap = new WorldMapController(
-      {
-        onFastTravelRegion: (regionId) => this.visitRegion(regionId),
-        onFastTravelCoords: (wx, wz) => {
-          this.transport.dismount();
-          this.player.teleportWorld(wx, wz);
-          const pos = this.player.getPosition();
-          this.streamingEngine.update(pos.x, pos.z, 0, 0, this.elapsedTime);
-          const origin = this.streamingEngine.getOrigin();
-          this.player.setOriginOffset(origin.x, origin.z);
-        },
-        onMarkersChange: () => this.saveProgress(),
-      },
-      saved?.customMarkers ?? []
-    );
+    // Lazy-load WorldMap chunk asynchronously after initial boot so initial JS bundle stays lean
+    setTimeout(() => { void this.ensureWorldMap(); }, 350);
 
-    document.getElementById('minimap-wrap')?.addEventListener('click', () => this.worldMap.toggle());
+    document.getElementById('minimap-wrap')?.addEventListener('click', () => {
+      void this.ensureWorldMap().then((m) => m.toggle());
+    });
     this.transportPromptEl?.addEventListener('click', () => this.handleTransportToggle());
 
     // Restore saved settings & position if available (and no explicit URL view override)
@@ -356,16 +366,19 @@ export class ShrineApp {
         if (exit) this.player.teleportWorld(exit.x, exit.z, exit.y);
       },
       getActiveTransport: () => this.transport.getActiveTransport(),
-      addCustomMarker: (x: number, z: number, label?: string) => this.worldMap.addCustomMarker(x, z, label),
-      getCustomMarkers: () => this.worldMap.getCustomMarkers(),
-      clearCustomMarkers: () => this.worldMap.clearCustomMarkers(),
+      setCameraPerspective: (p: 'first' | 'third') => this.player.setCameraPerspective(p),
+      getCameraPerspective: () => this.player.getCameraPerspective(),
+      getWildlifeStats: () => this.wildlife.getSnapshot(),
+      addCustomMarker: (x: number, z: number, label?: string) => this.worldMap?.addCustomMarker(x, z, label) ?? null,
+      getCustomMarkers: () => this.worldMap?.getCustomMarkers() ?? this.pendingInitialMarkers,
+      clearCustomMarkers: () => this.worldMap?.clearCustomMarkers(),
       getExploration: () => this.exploration.getSnapshot(),
       saveProgress: () => this.saveProgress(),
       loadSavedProgress: () => loadGameState(),
       resetProgress: () => this.resetProgress(),
-      setMapVisible: (v: boolean) => this.worldMap.setVisible(v),
-      setMapZoom: (z: number) => this.worldMap.setZoom(z),
-      getMapZoom: () => this.worldMap.getZoom(),
+      setMapVisible: (v: boolean) => { void this.ensureWorldMap().then((m) => m.setVisible(v)); },
+      setMapZoom: (z: number) => { void this.ensureWorldMap().then((m) => m.setZoom(z)); },
+      getMapZoom: () => this.worldMap?.getZoom() ?? 1.0,
       getWalkHeightAt: (wx: number, wz: number) => getWalkHeight(wx, wz),
       resolveCollisionAt: (wx: number, wz: number) => this.spatialHash.resolveHorizontal(wx, wz, 0.45),
       getRegionalViewpoints: () => REGIONAL_VIEWPOINTS,
@@ -484,6 +497,58 @@ export class ShrineApp {
     return new ShrineApp(canvas, graphics, isMobile, onProgress);
   }
 
+  private ensureWorldMap(): Promise<WorldMapController> {
+    if (this.worldMap) return Promise.resolve(this.worldMap);
+    if (!this.worldMapPromise) {
+      this.worldMapPromise = import('../ui/WorldMap').then(({ WorldMapController }) => {
+        const wm = new WorldMapController(
+          {
+            onFastTravelRegion: (regionId) => this.visitRegion(regionId),
+            onFastTravelCoords: (wx, wz) => {
+              this.transport.dismount();
+              this.player.teleportWorld(wx, wz);
+              const pos = this.player.getPosition();
+              this.streamingEngine.update(pos.x, pos.z, 0, 0, this.elapsedTime);
+              const origin = this.streamingEngine.getOrigin();
+              this.player.setOriginOffset(origin.x, origin.z);
+            },
+            onMarkersChange: () => this.saveProgress(),
+          },
+          this.pendingInitialMarkers
+        );
+        this.worldMap = wm;
+        return wm;
+      });
+    }
+    return this.worldMapPromise;
+  }
+
+  private createTravelerAvatar(registry: ResourceRegistry): pc.Entity {
+    const avatar = new pc.Entity('TravelerAvatar');
+    const cloakMat = registry.trackMaterial(new pc.StandardMaterial());
+    cloakMat.diffuse = new pc.Color(0.14, 0.18, 0.28);
+    cloakMat.gloss = 0.15;
+    cloakMat.update();
+
+    const strawMat = registry.trackMaterial(new pc.StandardMaterial());
+    strawMat.diffuse = new pc.Color(0.76, 0.64, 0.42);
+    strawMat.gloss = 0.12;
+    strawMat.update();
+
+    const body = new pc.Entity();
+    body.addComponent('render', { type: 'cylinder', material: cloakMat, castShadows: true });
+    body.setLocalPosition(0, 0.85, 0);
+    body.setLocalScale(0.55, 1.35, 0.45);
+    const hat = new pc.Entity();
+    hat.addComponent('render', { type: 'cone', material: strawMat, castShadows: true });
+    hat.setLocalPosition(0, 1.72, 0);
+    hat.setLocalScale(0.95, 0.34, 0.95);
+    avatar.addChild(body);
+    avatar.addChild(hat);
+    avatar.enabled = false;
+    return avatar;
+  }
+
   private visitRegion(regionId: RegionId): void {
     const vp = REGIONAL_VIEWPOINTS[regionId];
     if (!vp) return;
@@ -512,7 +577,8 @@ export class ShrineApp {
       playerPos: [Number(p.x.toFixed(2)), Number(p.y.toFixed(2)), Number(p.z.toFixed(2))],
       playerYaw: Number(this.player.getYaw().toFixed(3)),
       discoveredIds: this.exploration.getSnapshot().discoveredIds,
-      customMarkers: this.worldMap.getCustomMarkers(),
+      observedWildlife: this.wildlife.getSnapshot().observedSpecies,
+      customMarkers: this.worldMap?.getCustomMarkers() ?? this.pendingInitialMarkers,
       settings: {
         season: this.weather.getSeason(),
         weather: this.weather.getRequestedWeather(),
@@ -527,7 +593,9 @@ export class ShrineApp {
 
   private resetProgress(): boolean {
     this.exploration.reset();
-    this.worldMap.clearCustomMarkers();
+    this.wildlife.resetObservations();
+    this.worldMap?.clearCustomMarkers();
+    this.pendingInitialMarkers = [];
     this.updateExplorationUI();
     return clearGameState();
   }
@@ -535,7 +603,8 @@ export class ShrineApp {
   private updateExplorationUI(): void {
     if (!this.explorationProgressEl) return;
     const s = this.exploration.getSnapshot();
-    this.explorationProgressEl.innerHTML = `Discovered: <b>${s.discoveredCount} / ${s.totalCount}</b> (${s.percent}%)`;
+    const w = this.wildlife.getSnapshot();
+    this.explorationProgressEl.innerHTML = `Discovered: <b>${s.discoveredCount}/${s.totalCount}</b> · Wildlife: <b>${w.observedCount}/${w.totalSpecies}</b>`;
   }
 
   private showToast(msg: string): void {
@@ -573,12 +642,20 @@ export class ShrineApp {
     });
     mapBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.worldMap.toggle();
+      void this.ensureWorldMap().then((m) => m.toggle());
     });
     this.mobileRideBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.handleTransportToggle();
     });
+    this.mobileDiveBtn?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.player.setVirtualUp(-1);
+    }, { passive: false });
+    this.mobileDiveBtn?.addEventListener('touchend', () => this.player.setVirtualUp(0), { passive: true });
+    this.mobileDiveBtn?.addEventListener('mousedown', () => this.player.setVirtualUp(-1));
+    this.mobileDiveBtn?.addEventListener('mouseup', () => this.player.setVirtualUp(0));
     jumpBtn?.addEventListener('touchstart', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -725,6 +802,7 @@ export class ShrineApp {
       this.player.getWorldHalfBounds(),
       wPre.rainIntensity
     );
+    this.player.setInVehicle(Boolean(activeVeh));
     if (activeVeh) {
       this.player.setVehiclePose(activeVeh.pos);
     } else {
@@ -732,6 +810,17 @@ export class ShrineApp {
     }
     const camPos = this.player.getPosition();
     const camVel = this.player.getVelocity();
+
+    // Update 3rd-person pilgrim avatar pose (visible only in 3rd-person on-foot mode)
+    const showAvatar = this.player.getCameraPerspective() === 'third' && !activeVeh && this.player.getMode() === 'walk';
+    this.travelerAvatar.enabled = showAvatar;
+    if (showAvatar) {
+      this.travelerAvatar.setLocalPosition(camPos.x, camPos.y - 1.72, camPos.z);
+      this.travelerAvatar.setLocalEulerAngles(0, (this.player.getYaw() * 180) / Math.PI, 0);
+    }
+
+    // Show mobile Dive button automatically when swimming
+    this.mobileDiveBtn?.classList.toggle('hidden', !this.player.isSwimming());
 
     // Landmark discovery & exploration tracking
     const newlyFound = this.exploration.update(camPos.x, camPos.z);
@@ -798,6 +887,22 @@ export class ShrineApp {
     this.streamingEngine.applyEnvironment(wSnap.season, wSnap.wetness, wSnap.snowAccumulation, wSnap.rainIntensity);
     this.audio.setWeatherAudio(wSnap.rainIntensity);
 
+    // Update pooled living wildlife & ecosystem simulation
+    const newWildlife = this.wildlife.update(
+      dt,
+      this.elapsedTime,
+      camPos,
+      curRegion.id,
+      wSnap.season,
+      wSnap.activeWeather,
+      wSnap.timeHours
+    );
+    if (newWildlife.length > 0) {
+      this.updateExplorationUI();
+      this.showToast(`Observed Wildlife: ${WILDLIFE_SPECIES_CATALOG[newWildlife[0]].name}`);
+      this.saveProgress();
+    }
+
     const atmoState = this.atmosphere.getCurrentState();
     this.graphics.setBloomStrength(atmoState.bloomIntensity);
 
@@ -810,10 +915,10 @@ export class ShrineApp {
 
     this.updateDoorPrompt();
     this.updateLocationBadge();
-    if (this.worldMap.isVisible()) {
+    if (this.worldMap?.isVisible()) {
       this.worldMap.render(camPos, this.player.getYaw());
     }
-    if (this.minimapCanvas && now - this.lastMinimapUpdateMs > 200) {
+    if (this.worldMap && this.minimapCanvas && now - this.lastMinimapUpdateMs > 200) {
       this.lastMinimapUpdateMs = now;
       this.worldMap.renderMinimap(this.minimapCanvas, camPos, this.player.getYaw());
     }
