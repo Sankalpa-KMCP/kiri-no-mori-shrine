@@ -38,57 +38,57 @@ export const ATMOSPHERE_PRESETS: Record<TimeOfDay, AtmospherePreset> = {
     fogColor: new THREE.Color('#c8c4c8'),
     fogDensity: 0.0128,
     mistColor: new THREE.Color('#dce2ea'),
-    mistOpacity: 0.34,
+    mistOpacity: 0.16,
     godRayOpacity: 0.16,
     godRayColor: new THREE.Color('#ffe6d2'),
     starIntensity: 0.0,
     lanternMultiplier: 0.72,
     shrineGlow: 0.85,
-    bloomStrength: 0.32,
+    bloomStrength: 0.28,
     exposure: 1.06,
   },
   golden: {
     sunDir: new THREE.Vector3(-0.68, 0.32, -0.66).normalize(),
     sunColor: new THREE.Color('#ffb566'),
-    sunIntensity: 3.1,
-    hemiSky: new THREE.Color('#8eb0d6'),
-    hemiGround: new THREE.Color('#4d3e2c'),
-    hemiIntensity: 0.92,
+    sunIntensity: 3.0,
+    hemiSky: new THREE.Color('#9abbe0'),
+    hemiGround: new THREE.Color('#5c4b37'),
+    hemiIntensity: 1.08,
     skyZenith: new THREE.Color('#234a78'),
     skyHorizon: new THREE.Color('#ebb176'),
     skyGlow: new THREE.Color('#ffd38c'),
     fogColor: new THREE.Color('#cfa784'),
-    fogDensity: 0.0096,
+    fogDensity: 0.0092,
     mistColor: new THREE.Color('#f0cfa8'),
-    mistOpacity: 0.24,
-    godRayOpacity: 0.22,
+    mistOpacity: 0.14,
+    godRayOpacity: 0.2,
     godRayColor: new THREE.Color('#ffd28c'),
     starIntensity: 0.0,
     lanternMultiplier: 0.55,
-    shrineGlow: 0.7,
-    bloomStrength: 0.36,
+    shrineGlow: 0.72,
+    bloomStrength: 0.32,
     exposure: 1.08,
   },
   twilight: {
     sunDir: new THREE.Vector3(0.45, 0.42, 0.78).normalize(),
     sunColor: new THREE.Color('#6a8bc4'),
-    sunIntensity: 0.75,
-    hemiSky: new THREE.Color('#22355c'),
-    hemiGround: new THREE.Color('#131922'),
-    hemiIntensity: 0.55,
+    sunIntensity: 0.72,
+    hemiSky: new THREE.Color('#253b66'),
+    hemiGround: new THREE.Color('#161e2a'),
+    hemiIntensity: 0.6,
     skyZenith: new THREE.Color('#091326'),
-    skyHorizon: new THREE.Color('#243859'),
-    skyGlow: new THREE.Color('#4b6794'),
-    fogColor: new THREE.Color('#182438'),
+    skyHorizon: new THREE.Color('#203352'),
+    skyGlow: new THREE.Color('#46608a'),
+    fogColor: new THREE.Color('#152033'),
     fogDensity: 0.0112,
-    mistColor: new THREE.Color('#496387'),
-    mistOpacity: 0.2,
+    mistColor: new THREE.Color('#3b5273'),
+    mistOpacity: 0.11,
     godRayOpacity: 0.0,
     godRayColor: new THREE.Color('#6f90c2'),
     starIntensity: 0.95,
-    lanternMultiplier: 2.35,
-    shrineGlow: 2.25,
-    bloomStrength: 0.62,
+    lanternMultiplier: 1.65,
+    shrineGlow: 1.38,
+    bloomStrength: 0.34,
     exposure: 0.96,
   },
 };
@@ -158,15 +158,15 @@ const skyFragmentShader = /* glsl */ `
     col += uGlow * (mieBroad + mieTight + sunDisc) * (0.35 + 0.65 * (1.0 - uStarIntensity * 0.7));
 
     // Soft layered high-altitude mountain clouds lit by sun & horizon
-    if (dir.y > 0.03) {
-      vec2 cloudUv = dir.xz / (dir.y + 0.24) * 1.45 + vec2(uTime * 0.008, uTime * 0.003);
+    if (dir.y > 0.05) {
+      vec2 cloudUv = dir.xz / (dir.y + 0.28) * 1.35 + vec2(uTime * 0.008, uTime * 0.003);
       float c = cloudFbm(cloudUv);
       float cDetail = cloudFbm(cloudUv * 2.2 - vec2(uTime * 0.005, 0.0));
-      float cloudMask = smoothstep(0.46, 0.78, c * 0.75 + cDetail * 0.25);
-      cloudMask *= smoothstep(0.03, 0.22, dir.y) * smoothstep(0.95, 0.45, dir.y);
-      vec3 cloudBase = mix(uZenith * 0.75 + uHorizon * 0.35, uGlow * 1.05, 0.35 + 0.55 * pow(sunDot, 2.2));
-      cloudBase = mix(cloudBase, vec3(0.16, 0.23, 0.36), uStarIntensity * 0.8);
-      col = mix(col, cloudBase, cloudMask * 0.52);
+      float cloudMask = smoothstep(0.50, 0.84, c * 0.75 + cDetail * 0.25);
+      cloudMask *= smoothstep(0.05, 0.26, dir.y) * smoothstep(0.88, 0.42, dir.y);
+      vec3 cloudBase = mix(uHorizon * 0.96, uGlow * 1.06, 0.35 + 0.55 * pow(sunDot, 2.2));
+      cloudBase = mix(cloudBase, vec3(0.14, 0.21, 0.34), uStarIntensity * 0.85);
+      col = mix(col, cloudBase, cloudMask * 0.34);
     }
 
     // Subtle twilight stars
@@ -335,8 +335,8 @@ export class AtmosphereSystem {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.bias = -0.0008;
+    this.sunLight.shadow.normalBias = 0.055;
     this.group.add(this.sunLight, this.sunLight.target);
 
     // 4. Hemisphere Ambient Fill
@@ -347,11 +347,9 @@ export class AtmosphereSystem {
     );
     this.group.add(this.hemiLight);
 
-    // 5. Layered Height-Based Mountain Mist Sheets
+    // 5. Soft Low Pond-Basin Valley Mist (kept low over the water so it never slices buildings)
     const mistLayers = [
-      { y: 1.85, z: 22, size: 120, speed: 0.016, mult: 1.0 },
-      { y: 7.5, z: 2, size: 135, speed: -0.012, mult: 0.78 },
-      { y: 15.2, z: -26, size: 150, speed: 0.01, mult: 0.65 },
+      { y: 0.42, z: 22, size: 32, speed: 0.014, mult: 0.85 },
     ];
     for (const layer of mistLayers) {
       const u: Record<string, THREE.IUniform> = {

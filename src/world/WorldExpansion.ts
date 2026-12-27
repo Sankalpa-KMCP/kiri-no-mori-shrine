@@ -132,10 +132,10 @@ export function buildWorldExpansion(
 
   const onsenWaterMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#3e8d84'),
-    emissive: new THREE.Color('#163e3c'),
-    emissiveIntensity: 0.45,
-    roughness: 0.12,
-    metalness: 0.25,
+    emissive: new THREE.Color('#143836'),
+    emissiveIntensity: 0.38,
+    roughness: 0.42,
+    metalness: 0.08,
     transparent: true,
     opacity: 0.88,
   });
@@ -436,6 +436,13 @@ export function buildWorldExpansion(
       r.scale.set(1.0 + (i % 3) * 0.3, 0.55 + (i % 2) * 0.25, 0.95);
       onsenGroup.add(r);
     }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const r = new THREE.Mesh(rockGeo, darkStoneMat);
+      r.position.set(-4.2 + Math.cos(a) * 3.35, 0.42, 3.8 + Math.sin(a) * 3.25);
+      r.scale.set(0.85 + (i % 3) * 0.22, 0.52 + (i % 2) * 0.2, 0.85);
+      onsenGroup.add(r);
+    }
 
     // Bamboo privacy fence (Takegaki) on the north-east edge
     const fence = new THREE.Mesh(new THREE.BoxGeometry(9.0, 2.2, 0.16), cedarMat);
@@ -507,7 +514,7 @@ export function buildWorldExpansion(
   {
     const jizoCoords = [
       [-28, 13.5], [-33, 14.5], [-38, 16.0], [-43, 17.8], [-48, 19.0],
-      [-56, 11.0], [-57, 7.0], [-58.5, 3.5],
+      [-56, 11.0], [-57, 7.0], [-54.5, 4.5],
     ];
     for (const [jx, jz] of jizoCoords) {
       const jy = getTerrainHeight(jx, jz);
@@ -611,6 +618,12 @@ export function buildWorldExpansion(
     const zg = new THREE.Group();
     zg.position.set(56.0, ZEN_Y, 4.0);
 
+    // Deep stone terrace foundation embedding the walled Zen garden solidly into the slope
+    const zgFoundation = new THREE.Mesh(new THREE.BoxGeometry(15.0, 2.6, 15.0), mossyGraniteMat);
+    zgFoundation.position.set(0, -1.28, 0);
+    zgFoundation.receiveShadow = true;
+    zg.add(zgFoundation);
+
     // Low perimeter plaster wall with north entrance opening + accurate BoxColliders
     const addWall = (x: number, z: number, w: number, d: number) => {
       const wMesh = new THREE.Mesh(new THREE.BoxGeometry(w, 1.65, d), plasterMat);
@@ -661,9 +674,10 @@ export function buildWorldExpansion(
     const bg = new THREE.Group();
     bg.position.set(52.0, BELL_Y, -46.0);
 
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.8, 5.6), mossyGraniteMat);
-    plinth.position.y = 0.25;
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(5.8, 3.4, 5.8), mossyGraniteMat);
+    plinth.position.y = -0.55;
     plinth.castShadow = true;
+    plinth.receiveShadow = true;
     bg.add(plinth);
 
     // 4 heavy timber belfry columns
@@ -943,6 +957,14 @@ function createPitchedRoof(
     eaveBeam.position.set(0, -0.02, side * (halfD - 0.12));
     g.add(eaveBeam);
   }
+
+  // Solid attic/frieze box sealing the wall-to-roof seam cleanly from every angle
+  const frieze = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.max(1.2, width - 1.35), 0.62, Math.max(1.2, depth - 1.45)),
+    gableMat
+  );
+  frieze.position.y = 0.12;
+  g.add(frieze);
 
   // Gable end triangles
   const shape = new THREE.Shape();

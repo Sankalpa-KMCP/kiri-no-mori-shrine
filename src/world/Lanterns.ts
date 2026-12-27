@@ -106,7 +106,8 @@ export function buildStoneLanterns(
     // East Inari Grove, Treasure Hall, Zen Garden & Bell Tower
     { x: 18.8, z: -20.5, style: 'tachi', lightRange: 12 },
     { x: 24.4, z: -20.2, style: 'tachi', lightRange: 13 },
-    { x: 50.5, z: -22.0, style: 'tachi', lightRange: 15 },
+    { x: 51.8, z: -25.4, style: 'tachi', lightRange: 15 },
+    { x: 51.8, z: -18.6, style: 'tachi', lightRange: 15 },
     { x: 52.0, z: -3.5, style: 'tachi', lightRange: 14 },
     { x: 48.0, z: -42.5, style: 'tachi', lightRange: 14 },
 
@@ -334,10 +335,11 @@ function createGlowHaloTexture(): THREE.CanvasTexture {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(255, 232, 175, 1.0)');
-  grad.addColorStop(0.28, 'rgba(255, 165, 72, 0.55)');
-  grad.addColorStop(0.65, 'rgba(255, 120, 35, 0.14)');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255, 236, 185, 0.85)');
+  grad.addColorStop(0.2, 'rgba(255, 182, 92, 0.38)');
+  grad.addColorStop(0.45, 'rgba(255, 138, 52, 0.11)');
+  grad.addColorStop(0.75, 'rgba(255, 110, 30, 0.02)');
   grad.addColorStop(1, 'rgba(255, 100, 20, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);

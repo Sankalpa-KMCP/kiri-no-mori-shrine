@@ -92,7 +92,7 @@ export function buildVegetation(textures: TextureLibrary): VegetationSystem {
     if (getInariMask(x, z) > 0.48) return true;
     if (getTreasureMask(x, z) > 0.35) return true;
     if (getZenGardenMask(x, z) > 0.35) return true;
-    if (getBellTowerMask(x, z) > 0.38) return true;
+    if (getBellTowerMask(x, z) > 0.14 || Math.hypot(x - 52, z + 46) < 9.5) return true;
     if (getSummitMask(x, z) > 0.52) return true;
     if (getPeakMask(x, z) > 0.4) return true;
     if (Math.abs(x) < 9.5 && z < -23 && z > -39) return true;
@@ -264,7 +264,7 @@ export function buildVegetation(textures: TextureLibrary): VegetationSystem {
     { x: getPathCenterX(-13.0) + 5.6, z: -13.0, scale: 1.12 },
     // Framing Shrine Courtyard & Haiden
     { x: -11.8, z: -21.5, scale: 1.28 },
-    { x: 11.6, z: -22.2, scale: 1.22 },
+    { x: 14.2, z: -25.0, scale: 1.18 },
     { x: -12.5, z: -32.0, scale: 1.32 },
     { x: 12.4, z: -31.5, scale: 1.26 },
     { x: -7.2, z: -39.2, scale: 1.18 },
@@ -292,7 +292,7 @@ export function buildVegetation(textures: TextureLibrary): VegetationSystem {
     { x: 48.0, z: -15.5, scale: 1.22 },
     { x: 64.5, z: -14.0, scale: 1.18 },
     { x: 47.0, z: 7.5, scale: 1.24 },
-    { x: 46.5, z: -42.0, scale: 1.16 },
+    { x: 42.5, z: -49.5, scale: 1.16 },
     // NEW: Cloud-Peak Honden Sanctuary
     { x: -14.5, z: -96.5, scale: 1.28 },
     { x: 14.5, z: -96.5, scale: 1.28 },
@@ -645,11 +645,15 @@ export function buildVegetation(textures: TextureLibrary): VegetationSystem {
     const z = (rand() - 0.5) * 124 - 8;
     if (isClearZone(x, z, 0.2)) continue;
     const y = getTerrainHeight(x, z);
-    const sx = 0.7 + rand() * 1.7;
-    const sy = 0.5 + rand() * 1.15;
-    const sz = 0.7 + rand() * 1.6;
+    const slope =
+      Math.abs(getTerrainHeight(x + 1.2, z) - getTerrainHeight(x - 1.2, z)) +
+      Math.abs(getTerrainHeight(x, z + 1.2) - getTerrainHeight(x, z - 1.2));
+    if (slope > 1.85) continue;
+    const sx = 0.7 + rand() * 1.5;
+    const sy = 0.55 + rand() * 1.05;
+    const sz = 0.7 + rand() * 1.4;
 
-    dummy.position.set(x, y - sy * 0.28, z);
+    dummy.position.set(x, y - sy * 0.52, z);
     dummy.rotation.set(rand() * 0.5, rand() * Math.PI * 2, rand() * 0.5);
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();

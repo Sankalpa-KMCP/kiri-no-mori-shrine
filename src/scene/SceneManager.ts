@@ -40,7 +40,7 @@ export class ShrineSceneManager {
   private readonly doorPromptLabelEl: HTMLElement | null;
   private mobileJoystick: MobileJoystick | null = null;
 
-  private readonly clock = new THREE.Clock();
+  private lastFrameTimeMs = performance.now();
   private elapsedTime = 0;
   private rafId = 0;
   private timerId = 0;
@@ -258,10 +258,25 @@ export class ShrineSceneManager {
       },
       toggleDoor: () => this.toggleNearestDoor(),
       getCameraPos: () => this.camera.position.toArray(),
+      setCamera: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => {
+        this.player.snapCamera(new THREE.Vector3(x, y, z), new THREE.Vector3(tx, ty, tz));
+      },
+      setPaused: (paused: boolean) => {
+        this.paused = paused;
+        if (paused) {
+          cancelAnimationFrame(this.rafId);
+          clearTimeout(this.timerId);
+        } else {
+          this.scheduleNextFrame();
+        }
+      },
+      renderFrame: () => this.renderOneFrame(0.016),
     };
 
     this.animate();
   }
+
+  private paused = false;
 
   private readonly bellTowerPos = new THREE.Vector3(52.0, 19.5, -46.0);
   private readonly locJpEl = document.getElementById('loc-jp');
@@ -503,8 +518,7 @@ export class ShrineSceneManager {
     }
   }
 
-  private animate = () => {
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+  private renderOneFrame(dt: number): void {
     this.elapsedTime += dt;
 
     sharedWindUniforms.uWindTime.value = this.elapsedTime;
@@ -540,7 +554,14 @@ export class ShrineSceneManager {
     } else {
       this.post.render();
     }
+  }
 
+  private animate = () => {
+    if (this.paused) return;
+    const now = performance.now();
+    const dt = Math.min(Math.max((now - this.lastFrameTimeMs) * 0.001, 0), 0.05);
+    this.lastFrameTimeMs = now;
+    this.renderOneFrame(dt);
     this.scheduleNextFrame();
   };
 

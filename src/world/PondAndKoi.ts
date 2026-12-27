@@ -628,8 +628,10 @@ function buildMountainWaterfall(
     { x: -30.4, y: 4.5, z: 18.2, sx: 2.6, sy: 5.2, sz: 2.2 },
     { x: -30.5, y: 4.8, z: 23.4, sx: 2.5, sy: 5.4, sz: 2.4 },
     { x: -31.2, y: 8.8, z: 20.8, sx: 2.8, sy: 2.4, sz: 3.4 },
-    { x: -27.4, y: 0.4, z: 18.2, sx: 1.6, sy: 1.1, sz: 1.5 },
-    { x: -27.2, y: 0.5, z: 23.6, sx: 1.7, sy: 1.2, sz: 1.6 },
+    { x: -27.6, y: 0.35, z: 18.2, sx: 2.1, sy: 1.35, sz: 1.9 },
+    { x: -27.4, y: 0.45, z: 23.6, sx: 2.2, sy: 1.4, sz: 2.0 },
+    { x: -29.0, y: 0.3, z: 19.3, sx: 1.8, sy: 1.2, sz: 1.6 },
+    { x: -29.0, y: 0.3, z: 22.3, sx: 1.9, sy: 1.25, sz: 1.6 },
   ];
   for (const r of cliffRocks) {
     const m = new THREE.Mesh(cliffGeo, cliffRockMat);
@@ -646,8 +648,9 @@ function buildMountainWaterfall(
   mistCanvas.height = 128;
   const ctx = mistCanvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(230, 242, 248, 0.55)');
-  grad.addColorStop(0.5, 'rgba(220, 236, 244, 0.22)');
+  grad.addColorStop(0, 'rgba(235, 244, 248, 0.72)');
+  grad.addColorStop(0.45, 'rgba(224, 238, 245, 0.34)');
+  grad.addColorStop(0.8, 'rgba(220, 236, 244, 0.08)');
   grad.addColorStop(1, 'rgba(220, 236, 244, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
@@ -656,13 +659,14 @@ function buildMountainWaterfall(
   const mistMat = new THREE.SpriteMaterial({
     map: mistTex,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.78,
     depthWrite: false,
   });
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 7; i++) {
     const sp = new THREE.Sprite(mistMat);
-    sp.position.set(-27.2 + (i - 1.5) * 0.5, 1.35 + (i % 2) * 0.65, 20.8 + (i - 1.5) * 0.9);
-    sp.scale.set(4.5, 3.2, 1);
+    const t = i / 6 - 0.5;
+    sp.position.set(-28.4 + Math.abs(t) * 1.4, 0.85 + (i % 3) * 0.55, 20.8 + t * 4.4);
+    sp.scale.set(5.4, 3.6, 1);
     g.add(sp);
   }
 

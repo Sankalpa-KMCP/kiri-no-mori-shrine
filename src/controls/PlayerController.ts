@@ -208,6 +208,17 @@ export class PlayerController {
     this.applyRotation();
   }
 
+  snapCamera(pos: THREE.Vector3, lookAt: THREE.Vector3): void {
+    this.transitionActive = false;
+    this.mode = 'fly';
+    this.camera.position.copy(pos);
+    this.currentFootY = pos.y - this.eyeHeight;
+    const { yaw, pitch } = this.computeYawPitch(pos, lookAt);
+    this.yaw = yaw;
+    this.pitch = pitch;
+    this.applyRotation();
+  }
+
   glideToViewpoint(id: ViewpointId): void {
     const vp = VIEWPOINTS[id];
     if (vp.preferredMode) {

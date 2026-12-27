@@ -382,14 +382,23 @@ function buildThreeTieredPagoda(mats: {
     rail.position.y = tier.baseY + 0.08;
     g.add(rail);
 
+    // Carved dark-timber bracket cornice (Tokyō) bridging wall to overhanging eaves
+    const cornice = new THREE.Mesh(
+      new THREE.BoxGeometry(tier.bodyW + 0.55, 0.34, tier.bodyW + 0.55),
+      darkTimberMat
+    );
+    cornice.position.y = tier.baseY + tier.bodyH - 0.04;
+    cornice.castShadow = true;
+    g.add(cornice);
+
     // Curved upturned square pagoda roof
     const roof = createCurvedSquareRoof(
       tier.roofW,
-      idx === 2 ? 0.35 : tier.bodyW * 0.68,
-      tier.roofH,
+      idx === 2 ? 0.45 : tier.bodyW * 0.68,
+      idx === 2 ? 2.15 : tier.roofH,
       roofTileMat
     );
-    roof.position.y = tier.baseY + tier.bodyH - 0.12;
+    roof.position.y = tier.baseY + tier.bodyH - 0.14;
     g.add(roof);
   });
 
@@ -934,8 +943,26 @@ function buildRoofedChozuya(mats: {
     }
   }
 
-  const roof = createCurvedSquareRoof(4.3, 0.45, 1.2, roofTileMat);
-  roof.position.y = 2.72;
+  // Horizontal perimeter tie-beams (Keta) & solid dark-timber eave soffit connecting all 4 pillars
+  const beamXGeo = new THREE.BoxGeometry(2.85, 0.18, 0.18);
+  for (const sz of [-0.95, 0.95]) {
+    const b = new THREE.Mesh(beamXGeo, darkTimberMat);
+    b.position.set(0, 2.74, sz);
+    g.add(b);
+  }
+  const beamZGeo = new THREE.BoxGeometry(0.18, 0.18, 2.25);
+  for (const sx of [-1.25, 1.25]) {
+    const b = new THREE.Mesh(beamZGeo, darkTimberMat);
+    b.position.set(sx, 2.74, 0);
+    g.add(b);
+  }
+  const soffit = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.24, 2.3), darkTimberMat);
+  soffit.position.y = 2.84;
+  soffit.castShadow = true;
+  g.add(soffit);
+
+  const roof = createCurvedSquareRoof(4.3, 0.45, 1.25, roofTileMat);
+  roof.position.y = 2.66;
   g.add(roof);
 
   // Carved mossy granite water trough (Mizubachi)

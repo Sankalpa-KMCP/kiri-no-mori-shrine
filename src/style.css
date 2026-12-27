@@ -429,7 +429,7 @@ kbd {
 
 #door-prompt {
   position: fixed;
-  bottom: 26px;
+  bottom: 62px;
   left: 50%;
   transform: translateX(-50%);
   padding: 9px 18px;

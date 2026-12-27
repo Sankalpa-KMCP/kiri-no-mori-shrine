@@ -575,10 +575,10 @@ export class MountainTerrain {
     const mat = new THREE.MeshStandardMaterial({
       map: textures.forestGround.map,
       normalMap: textures.forestGround.normalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(0.32, 0.32),
       roughnessMap: textures.forestGround.roughnessMap,
-      roughness: 0.94,
-      metalness: 0.02,
+      roughness: 0.95,
+      metalness: 0.01,
       vertexColors: true,
     });
 
