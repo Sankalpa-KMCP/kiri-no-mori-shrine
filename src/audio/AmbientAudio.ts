@@ -9,6 +9,7 @@ export class AmbientAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private waterGain: GainNode | null = null;
+  private rainGain: GainNode | null = null;
   private enabled = false;
   private chimeTimer = 4.5;
 
@@ -112,6 +113,52 @@ export class AmbientAudio {
     waterGain.connect(master);
     waterSrc.start();
     this.waterGain = waterGain;
+
+    // Procedural rain patter layer (filtered pink/white noise scaled by rainIntensity)
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = noiseBuffer;
+    rainSrc.loop = true;
+    const rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = 'highpass';
+    rainFilter.frequency.value = 1100;
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.0;
+    rainSrc.connect(rainFilter);
+    rainFilter.connect(rainGain);
+    rainGain.connect(master);
+    rainSrc.start();
+    this.rainGain = rainGain;
+  }
+
+  setWeatherAudio(rainIntensity: number): void {
+    if (!this.enabled || !this.ctx || !this.rainGain) return;
+    this.rainGain.gain.setTargetAtTime(clamp(rainIntensity * 0.22, 0, 0.26), this.ctx.currentTime, 0.35);
+  }
+
+  playThunder(): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * 2.2);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.9));
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(140, now);
+    lp.frequency.exponentialRampToValueAtTime(42, now + 2.0);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.15);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 2.2);
   }
 
   update(dt: number, listenerPos: Vec3Like): void {
@@ -241,6 +288,7 @@ export class AmbientAudio {
       this.ctx = null;
       this.masterGain = null;
       this.waterGain = null;
+      this.rainGain = null;
     }
   }
 }

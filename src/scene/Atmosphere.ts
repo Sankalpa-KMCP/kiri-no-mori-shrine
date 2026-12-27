@@ -75,7 +75,7 @@ const PRESETS: Record<TimeOfDay, AtmosphereState> = {
   },
 };
 
-function createSkyCanvas(preset: AtmosphereState): HTMLCanvasElement {
+function createSkyCanvas(preset: AtmosphereState, cloudCover = 0.25): HTMLCanvasElement {
   const w = 512;
   const h = 256;
   const c = document.createElement('canvas');
@@ -91,19 +91,45 @@ function createSkyCanvas(preset: AtmosphereState): HTMLCanvasElement {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft sun halo on horizon
+  // Soft sun halo on horizon (attenuated by heavy cloud cover)
+  const sunAlpha = Math.max(0.15, 1.0 - cloudCover * 0.85);
   const sunX = preset.sunEuler[1] < 0 ? w * 0.22 : w * 0.78;
   const sunY = h * 0.44;
+  ctx.save();
+  ctx.globalAlpha = sunAlpha;
   const rad = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 110);
   rad.addColorStop(0, preset.skyGlow);
   rad.addColorStop(0.3, preset.skyHorizon + 'aa');
   rad.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = rad;
   ctx.fillRect(0, 0, w, h);
+  ctx.restore();
 
-  // Twinkling stars in twilight
-  if (preset.starIntensity > 0.1) {
-    ctx.fillStyle = 'rgba(220,235,255,0.85)';
+  // Dynamic layered procedural clouds across upper sky dome
+  const cloudBands = Math.round(14 + cloudCover * 36);
+  const darkCloud = preset.starIntensity > 0.4 || cloudCover > 0.75;
+  for (let i = 0; i < cloudBands; i++) {
+    const cx = ((i * 173 + 47) % w);
+    const cy = h * (0.12 + ((i * 53) % 34) / 100);
+    const rx = 38 + ((i * 29) % 52) * (0.7 + cloudCover * 0.7);
+    const ry = 8 + ((i * 19) % 14) * (0.7 + cloudCover * 0.6);
+    const alpha = Math.min(0.72, (0.12 + cloudCover * 0.46) * (0.6 + ((i * 13) % 5) * 0.1));
+    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, rx);
+    g.addColorStop(0, darkCloud ? `rgba(68,78,94,${alpha})` : `rgba(246,242,235,${alpha})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Twinkling stars in twilight/night (hidden by thick overcast clouds)
+  if (preset.starIntensity > 0.1 && cloudCover < 0.7) {
+    ctx.fillStyle = `rgba(220,235,255,${(0.85 * (1 - cloudCover)).toFixed(2)})`;
     for (let i = 0; i < 160; i++) {
       const sx = ((i * 733) % w);
       const sy = ((i * 197) % Math.floor(h * 0.44));
@@ -130,10 +156,18 @@ export class AtmosphereSystem {
   private readonly rayMat: pc.StandardMaterial;
 
   private currentTod: TimeOfDay = 'golden';
+  private timeHours = 17.2;
+  private dayCycleEnabled = false;
   private cur: AtmosphereState;
   private target: AtmosphereState;
   private underwater = false;
   private underwaterBlend = 0;
+  private weatherCloudCover = 0.25;
+  private weatherRain = 0;
+  private weatherSnow = 0;
+  private weatherLightning = 0;
+  private lastBakedCloud = 0.25;
+  private lastBakedBucket = -1;
 
   constructor(
     private readonly app: pc.Application,
@@ -234,11 +268,66 @@ export class AtmosphereSystem {
 
   setTimeOfDay(tod: TimeOfDay, instant = false): void {
     this.currentTod = tod;
+    this.timeHours = tod === 'dawn' ? 6.4 : tod === 'golden' ? 17.2 : 20.0;
     this.target = PRESETS[tod];
-    this.skyTex.setSource(createSkyCanvas(this.target));
+    this.skyTex.setSource(createSkyCanvas(this.target, this.weatherCloudCover));
+    this.lastBakedCloud = this.weatherCloudCover;
     if (instant) {
       this.cur = structuredClone(this.target);
       this.applyImmediate();
+    }
+  }
+
+  getTimeHours(): number {
+    return this.timeHours;
+  }
+
+  isDayCycleEnabled(): boolean {
+    return this.dayCycleEnabled;
+  }
+
+  setDayCycleEnabled(enabled: boolean): void {
+    this.dayCycleEnabled = enabled;
+  }
+
+  setTimeHours(hours: number, instant = false): void {
+    this.timeHours = ((hours % 24) + 24) % 24;
+    // Map 24h clock smoothly to Dawn / Golden / Twilight presets + solar elevation
+    const nextTod: TimeOfDay =
+      this.timeHours >= 5.0 && this.timeHours < 11.5
+        ? 'dawn'
+        : this.timeHours >= 11.5 && this.timeHours < 18.8
+          ? 'golden'
+          : 'twilight';
+    this.currentTod = nextTod;
+    const base = PRESETS[nextTod];
+    const solarAngle = ((this.timeHours - 6.0) / 12.0) * Math.PI;
+    const elevDeg = Math.max(12, Math.sin(Math.max(0, Math.min(Math.PI, solarAngle))) * 58);
+    const azimDeg = -60 + ((this.timeHours / 24) * 180);
+    this.target = {
+      ...base,
+      sunEuler: [elevDeg, azimDeg, 0],
+    };
+    const bucket = Math.floor(this.timeHours * 2);
+    if (bucket !== this.lastBakedBucket || Math.abs(this.weatherCloudCover - this.lastBakedCloud) > 0.14) {
+      this.lastBakedBucket = bucket;
+      this.lastBakedCloud = this.weatherCloudCover;
+      this.skyTex.setSource(createSkyCanvas(this.target, this.weatherCloudCover));
+    }
+    if (instant) {
+      this.cur = structuredClone(this.target);
+      this.applyImmediate();
+    }
+  }
+
+  setWeatherModulation(cloudCover: number, rain: number, snow: number, lightning: number): void {
+    this.weatherCloudCover = cloudCover;
+    this.weatherRain = rain;
+    this.weatherSnow = snow;
+    this.weatherLightning = lightning;
+    if (Math.abs(cloudCover - this.lastBakedCloud) > 0.18) {
+      this.lastBakedCloud = cloudCover;
+      this.skyTex.setSource(createSkyCanvas(this.target, cloudCover));
     }
   }
 
@@ -270,36 +359,47 @@ export class AtmosphereSystem {
   private applyImmediate(): void {
     const c = this.cur;
     const uw = this.underwaterBlend;
+    const overcast = this.weatherCloudCover * 0.45 + this.weatherRain * 0.25;
+    const flash = this.weatherLightning * 2.4;
+
     this.sunEntity.setEulerAngles(...c.sunEuler);
     if (this.sunEntity.light) {
       this.sunEntity.light.color = new pc.Color(
-        lerp(c.sunColor[0], 0.32, uw),
-        lerp(c.sunColor[1], 0.72, uw),
-        lerp(c.sunColor[2], 0.78, uw)
+        lerp(lerp(c.sunColor[0], 0.72, overcast), 0.32, uw),
+        lerp(lerp(c.sunColor[1], 0.78, overcast), 0.72, uw),
+        lerp(lerp(c.sunColor[2], 0.88, overcast), 0.78, uw)
       );
-      this.sunEntity.light.intensity = lerp(c.sunIntensity, 0.55, uw);
+      this.sunEntity.light.intensity = lerp(Math.max(0.25, c.sunIntensity * (1 - overcast * 0.6) + flash), 0.55, uw);
     }
     this.app.scene.ambientLight = new pc.Color(
-      lerp(c.ambient[0], 0.14, uw),
-      lerp(c.ambient[1], 0.38, uw),
-      lerp(c.ambient[2], 0.44, uw)
+      lerp(c.ambient[0] * (1 - this.weatherRain * 0.2) + flash * 0.12, 0.14, uw),
+      lerp(c.ambient[1] * (1 - this.weatherRain * 0.15) + flash * 0.14, 0.38, uw),
+      lerp(c.ambient[2] + this.weatherSnow * 0.08 + flash * 0.18, 0.44, uw)
     );
-    const fogR = lerp(c.fogColor[0], 0.06, uw);
-    const fogG = lerp(c.fogColor[1], 0.26, uw);
-    const fogB = lerp(c.fogColor[2], 0.30, uw);
+    const wFogR = lerp(c.fogColor[0], this.weatherSnow > 0.2 ? 0.78 : 0.36, Math.max(this.weatherRain * 0.65, this.weatherSnow * 0.55));
+    const wFogG = lerp(c.fogColor[1], this.weatherSnow > 0.2 ? 0.82 : 0.40, Math.max(this.weatherRain * 0.65, this.weatherSnow * 0.55));
+    const wFogB = lerp(c.fogColor[2], this.weatherSnow > 0.2 ? 0.88 : 0.46, Math.max(this.weatherRain * 0.65, this.weatherSnow * 0.55));
+    const fogR = lerp(wFogR + flash * 0.18, 0.06, uw);
+    const fogG = lerp(wFogG + flash * 0.20, 0.26, uw);
+    const fogB = lerp(wFogB + flash * 0.24, 0.30, uw);
     this.app.scene.fog.color = new pc.Color(fogR, fogG, fogB);
-    this.app.scene.fog.density = lerp(c.fogDensity, 0.055, uw);
+    const weatherFogBoost = this.weatherCloudCover * 0.0045 + this.weatherRain * 0.0065 + this.weatherSnow * 0.0055;
+    this.app.scene.fog.density = lerp(c.fogDensity + weatherFogBoost, 0.055, uw);
     if (this.cameraEntity.camera) {
       this.cameraEntity.camera.clearColor = new pc.Color(fogR, fogG, fogB, 1);
     }
-    const showRays = c.godRayOpacity > 0.01 && uw < 0.5;
+    const showRays = c.godRayOpacity > 0.01 && uw < 0.5 && this.weatherRain < 0.3;
     this.rayMat.emissive.set(...c.godRayColor);
-    this.rayMat.opacity = c.godRayOpacity * 0.22 * (1 - uw);
+    this.rayMat.opacity = c.godRayOpacity * 0.22 * (1 - uw) * (1 - this.weatherRain * 0.85);
     this.rayMat.update();
     for (const r of this.rayEntities) r.enabled = showRays;
   }
 
   update(dt: number, camPos: Vec3Like): void {
+    if (this.dayCycleEnabled) {
+      // Smooth continuous day/night cycle (~12 minutes per full 24h cycle = 0.033 h/s)
+      this.setTimeHours(this.timeHours + dt * 0.08, false);
+    }
     const b = Math.min(1, dt * 2.4);
     this.underwaterBlend = lerp(this.underwaterBlend, this.underwater ? 1 : 0, Math.min(1, dt * 9.0));
     const c = this.cur;

@@ -2,6 +2,26 @@ import type * as pc from 'playcanvas';
 
 export type TimeOfDay = 'dawn' | 'golden' | 'twilight';
 
+export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export type WeatherType = 'auto' | 'clear' | 'mist' | 'rain' | 'storm' | 'snow';
+
+export type ActiveWeatherType = 'clear' | 'mist' | 'rain' | 'storm' | 'snow';
+
+export interface WeatherStateSnapshot {
+  season: SeasonType;
+  requestedWeather: WeatherType;
+  activeWeather: ActiveWeatherType;
+  timeHours: number;
+  dayCycleEnabled: boolean;
+  cloudCover: number;
+  rainIntensity: number;
+  snowIntensity: number;
+  wetness: number;
+  snowAccumulation: number;
+  lightningFlash: number;
+}
+
 export type QualityPreset = 'high' | 'medium' | 'low';
 
 export type GraphicsApi = 'webgl2' | 'webgpu';
