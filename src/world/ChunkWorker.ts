@@ -10,7 +10,9 @@ self.onmessage = (e: MessageEvent<ChunkGenRequest>) => {
     result.indices.buffer,
     result.cedarMatrices.buffer,
     result.mapleMatrices.buffer,
+    result.bambooMatrices.buffer,
     result.boulderMatrices.buffer,
+    result.landmarkMatrices.buffer,
     result.colliders.buffer,
   ];
   (self as unknown as { postMessage: (msg: unknown, transfer: Transferable[]) => void }).postMessage(

@@ -1,5 +1,6 @@
 import { SurfaceType, WalkableZone } from '../types';
 import { clamp, fbm2D, lerp, smoothstep } from '../utils/Noise';
+import { OUTER_WATER_LEVEL, getMountainTrailMask, getOuterPondMask, getOuterRiverMask } from './Biomes';
 
 /**
  * Pure, engine-agnostic mountain sanctuary terrain mathematics.
@@ -19,6 +20,8 @@ export const STAIR_Z_END = -16.5;
 export const VILLAGE_Y = 0.25;
 export const LOWER_Y = 1.35;
 export const COURTYARD_Y = 13.35;
+export const SUMMIT_Y = 19.2;
+export const TEAHOUSE_Y = 4.6;
 
 const walkableZones: WalkableZone[] = [];
 
@@ -103,8 +106,49 @@ export function getTerrainHeight(x: number, z: number): number {
   if (outerBlend > 0) {
     const ridge1 = fbm2D(x * 0.0022 + 3.1, z * 0.0022 - 4.7, 4, 2.0, 0.5, 311);
     const ridge2 = Math.abs(fbm2D(x * 0.0045 - 8.4, z * 0.0045 + 2.9, 3, 2.0, 0.5, 619) - 0.5) * 2.0;
-    const outerH = 6.0 + ridge1 * 34.0 + (1.0 - ridge2) * 14.0 + macroNoise * 0.7 + detailNoise;
+    let outerH = 6.5 + ridge1 * 34.0 + (1.0 - ridge2) * 14.5 + macroNoise * 0.7 + detailNoise;
+
+    // Gentle flattening along mountain pilgrimage trails
+    const trailM = getMountainTrailMask(x, z);
+    if (trailM > 0.01) {
+      const smoothedTrailH = 8.0 + ridge1 * 24.0;
+      outerH = lerp(outerH, smoothedTrailH, trailM * 0.55);
+    }
+
+    // Carve outer river channels & natural mountain ponds cleanly below OUTER_WATER_LEVEL
+    const riverM = getOuterRiverMask(x, z);
+    if (riverM > 0.01) {
+      outerH = lerp(outerH, OUTER_WATER_LEVEL - 1.85, riverM);
+    }
+    const oPondM = getOuterPondMask(x, z);
+    if (oPondM > 0.01) {
+      outerH = lerp(outerH, OUTER_WATER_LEVEL - 1.55, oPondM);
+    }
+
     h = lerp(coreH, outerH, outerBlend);
+  }
+
+  // Summit Terrace Plateau behind Haiden for Three-Tier Pagoda, Sacred Cedar & Overlook
+  const summitDx = Math.abs(x) / 19.5;
+  const summitDz = Math.abs(z + 55.5) / 13.5;
+  const summitMask = 1.0 - smoothstep(0.68, 1.15, Math.sqrt(summitDx * summitDx + summitDz * summitDz));
+  if (summitMask > 0) {
+    h = lerp(h, SUMMIT_Y, summitMask);
+  }
+
+  // Hillside Viewing Teahouse Terrace overlooking Koi Pond
+  const teaDx = Math.abs(x + 21.5) / 6.8;
+  const teaDz = Math.abs(z - 12.2) / 6.8;
+  const teaMask = 1.0 - smoothstep(0.65, 1.18, Math.sqrt(teaDx * teaDx + teaDz * teaDz));
+  if (teaMask > 0) {
+    h = lerp(h, TEAHOUSE_Y, teaMask);
+  }
+
+  // South Monzen-machi Village Flat Terrace (z = 58..98)
+  if (z > 54 && z < 104 && Math.abs(x) < 28) {
+    const vx = 1.0 - smoothstep(18, 28, Math.abs(x));
+    const vz = smoothstep(54, 61, z) * smoothstep(104, 95, z);
+    h = lerp(h, VILLAGE_Y + 0.15, vx * vz * 0.92);
   }
 
   // Lower Forest Clearing around Grand Torii
