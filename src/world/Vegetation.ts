@@ -1,5 +1,6 @@
 import * as pc from 'playcanvas';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
+import { applyVertexWind } from '../graphics/WindMaterial';
 import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
 import { SpatialHashGrid } from './SpatialHash';
 import {
@@ -137,7 +138,7 @@ export function buildVegetation(
   const cedarCanopyMat = registry.trackMaterial(new pc.StandardMaterial());
   cedarCanopyMat.diffuse = new pc.Color(0.11, 0.21, 0.12);
   cedarCanopyMat.gloss = 0.1;
-  cedarCanopyMat.update();
+  applyVertexWind(cedarCanopyMat, device, 0.18);
 
   const mapleCardMat = registry.trackMaterial(new pc.StandardMaterial());
   mapleCardMat.diffuseMap = textures.mapleFoliageMap;
@@ -146,7 +147,7 @@ export function buildVegetation(
   mapleCardMat.alphaTest = 0.42;
   mapleCardMat.cull = pc.CULLFACE_NONE;
   mapleCardMat.gloss = 0.22;
-  mapleCardMat.update();
+  applyVertexWind(mapleCardMat, device, 0.34);
 
   const bambooMat = registry.trackMaterial(new pc.StandardMaterial());
   bambooMat.diffuseMap = textures.bambooCulm.map;
@@ -154,7 +155,7 @@ export function buildVegetation(
   bambooMat.glossMap = textures.bambooCulm.roughnessMap;
   bambooMat.glossInvert = true;
   bambooMat.gloss = 0.55;
-  bambooMat.update();
+  applyVertexWind(bambooMat, device, 0.22);
 
   const bambooLeafMat = registry.trackMaterial(new pc.StandardMaterial());
   bambooLeafMat.diffuseMap = textures.bambooLeafMap;
@@ -163,13 +164,13 @@ export function buildVegetation(
   bambooLeafMat.alphaTest = 0.36;
   bambooLeafMat.cull = pc.CULLFACE_NONE;
   bambooLeafMat.gloss = 0.25;
-  bambooLeafMat.update();
+  applyVertexWind(bambooLeafMat, device, 0.38);
 
   const grassMat = registry.trackMaterial(new pc.StandardMaterial());
   grassMat.diffuse = new pc.Color(0.18, 0.31, 0.14);
   grassMat.cull = pc.CULLFACE_NONE;
   grassMat.gloss = 0.15;
-  grassMat.update();
+  applyVertexWind(grassMat, device, 0.42);
 
   // 1. Japanese Cedars (Sugi) with 3-tier conifer silhouette
   const cedarTarget = isMobile ? 120 : 185;

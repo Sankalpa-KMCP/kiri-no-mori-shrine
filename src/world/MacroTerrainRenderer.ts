@@ -84,12 +84,15 @@ export class MacroTerrainRenderer {
       pc.Mesh.fromGeometry(device, new pc.PlaneGeometry({ halfExtents: new pc.Vec2(this.outerRadius, this.outerRadius) }))
     );
     this.seaMat = registry.trackMaterial(new pc.StandardMaterial());
-    this.seaMat.diffuse = new pc.Color(0.06, 0.21, 0.28);
+    this.seaMat.diffuse = new pc.Color(0.06, 0.22, 0.30);
     this.seaMat.normalMap = textures.waterNormal;
     this.seaMat.normalMapTiling = new pc.Vec2(140, 140);
-    this.seaMat.gloss = 0.86;
-    this.seaMat.opacity = 0.9;
+    this.seaMat.useMetalness = true;
+    this.seaMat.metalness = 0.28;
+    this.seaMat.gloss = 0.92;
+    this.seaMat.opacity = 0.88;
     this.seaMat.blendType = pc.BLEND_NORMAL;
+    this.seaMat.cull = pc.CULLFACE_NONE;
     this.seaMat.update();
 
     this.seaEntity = new pc.Entity('InlandSeaPlane');

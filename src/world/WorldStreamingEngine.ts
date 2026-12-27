@@ -1,6 +1,7 @@
 import * as pc from 'playcanvas';
 import { StreamingStatsSnapshot, WorldAreaKm2, WorldCellSpec } from '../types';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
+import { applyVertexWind } from '../graphics/WindMaterial';
 import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
 import { SpatialHashGrid } from './SpatialHash';
 import { WorldStreamingPlanner, createStreamingConfig } from './StreamingPlanner';
@@ -240,7 +241,7 @@ export class WorldStreamingEngine {
     const cedarCanopyMat = registry.trackMaterial(new pc.StandardMaterial());
     cedarCanopyMat.diffuse = new pc.Color(0.24, 0.34, 0.25);
     cedarCanopyMat.gloss = 0.14;
-    cedarCanopyMat.update();
+    applyVertexWind(cedarCanopyMat, this.device, 0.22);
 
     const mapleBarkMat = registry.trackMaterial(new pc.StandardMaterial());
     mapleBarkMat.diffuse = new pc.Color(0.26, 0.18, 0.14);
@@ -254,7 +255,7 @@ export class WorldStreamingEngine {
     mapleLeafMat.alphaTest = 0.35;
     mapleLeafMat.cull = pc.CULLFACE_NONE;
     mapleLeafMat.gloss = 0.2;
-    mapleLeafMat.update();
+    applyVertexWind(mapleLeafMat, this.device, 0.32);
     this.mapleLeafMat = mapleLeafMat;
 
     const bambooMat = registry.trackMaterial(new pc.StandardMaterial());
@@ -262,7 +263,7 @@ export class WorldStreamingEngine {
     bambooMat.diffuse = new pc.Color(0.56, 0.78, 0.44);
     bambooMat.cull = pc.CULLFACE_NONE;
     bambooMat.gloss = 0.28;
-    bambooMat.update();
+    applyVertexWind(bambooMat, this.device, 0.36);
 
     const boulderMat = registry.trackMaterial(new pc.StandardMaterial());
     boulderMat.diffuseMap = textures.mossyGranite.map;
@@ -277,12 +278,15 @@ export class WorldStreamingEngine {
     toriiMat.update();
 
     this.outerWaterMat = registry.trackMaterial(new pc.StandardMaterial());
-    this.outerWaterMat.diffuse = new pc.Color(0.08, 0.28, 0.26);
+    this.outerWaterMat.diffuse = new pc.Color(0.07, 0.29, 0.30);
     this.outerWaterMat.normalMap = textures.waterNormal;
-    this.outerWaterMat.normalMapTiling = new pc.Vec2(10, 10);
-    this.outerWaterMat.gloss = 0.85;
-    this.outerWaterMat.opacity = 0.82;
+    this.outerWaterMat.normalMapTiling = new pc.Vec2(12, 12);
+    this.outerWaterMat.useMetalness = true;
+    this.outerWaterMat.metalness = 0.26;
+    this.outerWaterMat.gloss = 0.92;
+    this.outerWaterMat.opacity = 0.84;
     this.outerWaterMat.blendType = pc.BLEND_NORMAL;
+    this.outerWaterMat.cull = pc.CULLFACE_NONE;
     this.outerWaterMat.update();
 
     this.outerWaterfallMat = registry.trackMaterial(new pc.StandardMaterial());

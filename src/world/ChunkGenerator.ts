@@ -232,13 +232,28 @@ export function generateChunkData(req: ChunkGenRequest): ChunkGenResult {
         b = lerp(b, 0.35, bio.trailMask * 0.78);
       }
 
-      // Wet dark river stone banks & pond beds
-      const waterMask = Math.max(bio.riverMask, bio.pondMask);
+      // Wet dark river stone banks, pond beds & pale shoreline foam ribbon
+      const waterMask = Math.max(bio.riverMask, bio.pondMask, bio.lakeMask);
       if (waterMask > 0.04 || y < OUTER_WATER_LEVEL + 0.5) {
         const wet = clamp(Math.max(waterMask, 1.0 - smoothstep(OUTER_WATER_LEVEL - 0.2, OUTER_WATER_LEVEL + 0.6, y)) * 0.85, 0, 1);
         r = lerp(r, 0.09, wet);
         g = lerp(g, 0.12, wet);
         b = lerp(b, 0.11, wet);
+        // Subtle white-turquoise shoreline foam band right at water edge
+        const foam = (1.0 - smoothstep(0.0, 0.55, Math.abs(y - OUTER_WATER_LEVEL))) * clamp(waterMask * 1.4, 0, 1);
+        if (foam > 0.02) {
+          r = lerp(r, 0.72, foam * 0.65);
+          g = lerp(g, 0.84, foam * 0.65);
+          b = lerp(b, 0.85, foam * 0.65);
+        }
+      }
+      if (bio.coastSeaMask > 0.04) {
+        const seaFoam = 1.0 - smoothstep(0.0, 0.75, Math.abs(y - SEA_LEVEL));
+        if (seaFoam > 0.02) {
+          r = lerp(r, 0.80, seaFoam * 0.72);
+          g = lerp(g, 0.89, seaFoam * 0.72);
+          b = lerp(b, 0.92, seaFoam * 0.72);
+        }
       }
 
       colors[i * 4] = r;
