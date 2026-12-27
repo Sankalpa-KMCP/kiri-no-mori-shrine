@@ -118,6 +118,30 @@ const skyFragmentShader = /* glsl */ `
     return fract((p.x + p.y) * p.z);
   }
 
+  float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+  float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+  float cloudFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      v += a * noise2(p);
+      p = p * 2.04 + vec2(13.1, 7.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
   void main() {
     vec3 dir = normalize(vWorldDir);
     float elev = clamp(dir.y, 0.0, 1.0);
@@ -132,6 +156,18 @@ const skyFragmentShader = /* glsl */ `
     float mieTight = pow(sunDot, 42.0) * 0.55;
     float sunDisc = smoothstep(0.9985, 0.9996, sunDot) * 2.2;
     col += uGlow * (mieBroad + mieTight + sunDisc) * (0.35 + 0.65 * (1.0 - uStarIntensity * 0.7));
+
+    // Soft layered high-altitude mountain clouds lit by sun & horizon
+    if (dir.y > 0.03) {
+      vec2 cloudUv = dir.xz / (dir.y + 0.24) * 1.45 + vec2(uTime * 0.008, uTime * 0.003);
+      float c = cloudFbm(cloudUv);
+      float cDetail = cloudFbm(cloudUv * 2.2 - vec2(uTime * 0.005, 0.0));
+      float cloudMask = smoothstep(0.46, 0.78, c * 0.75 + cDetail * 0.25);
+      cloudMask *= smoothstep(0.03, 0.22, dir.y) * smoothstep(0.95, 0.45, dir.y);
+      vec3 cloudBase = mix(uZenith * 0.75 + uHorizon * 0.35, uGlow * 1.05, 0.35 + 0.55 * pow(sunDot, 2.2));
+      cloudBase = mix(cloudBase, vec3(0.16, 0.23, 0.36), uStarIntensity * 0.8);
+      col = mix(col, cloudBase, cloudMask * 0.52);
+    }
 
     // Subtle twilight stars
     if (uStarIntensity > 0.02 && dir.y > 0.06) {
@@ -292,8 +328,8 @@ export class AtmosphereSystem {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 180;
-    const d = 56;
+    this.sunLight.shadow.camera.far = 210;
+    const d = 74;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;

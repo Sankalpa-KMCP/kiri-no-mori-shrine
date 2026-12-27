@@ -3,6 +3,7 @@ import { CameraMode, QualityPreset, TimeOfDay, ViewpointId } from '../types';
 import { TextureLibrary } from '../textures/ProceduralTextures';
 import { MountainTerrain } from '../world/Terrain';
 import { buildArchitecture } from '../world/Architecture';
+import { buildExpandedLandmarks } from '../world/ExpandedLandmarks';
 import { buildStoneLanterns } from '../world/Lanterns';
 import { buildPondAndKoi } from '../world/PondAndKoi';
 import { buildVegetation } from '../world/Vegetation';
@@ -86,7 +87,12 @@ export class ShrineSceneManager {
     // 5. Architectural Landmarks (Grand Torii, Senbon Torii, Stairs, Bridge, Haiden)
     const arch = buildArchitecture(textures);
     this.scene.add(arch.group);
-    this.shrineGlowMaterials = arch.shrineGlowMaterials;
+
+    // 5b. Expanded Sanctuary Landmarks (3-Tiered Pagoda, Sacred Cedar, Teahouse, Inari Grove, Chōzuya, Komainu)
+    const expanded = buildExpandedLandmarks(textures);
+    this.scene.add(expanded.group);
+
+    this.shrineGlowMaterials = [...arch.shrineGlowMaterials, ...expanded.glowMaterials];
     this.shrineInteriorLight = arch.shrineInteriorLight;
     onProgress?.(68);
 
@@ -94,17 +100,17 @@ export class ShrineSceneManager {
     this.lanterns = buildStoneLanterns(textures);
     this.scene.add(this.lanterns.group);
 
-    // 7. Koi Pond, Custom Water Shader, Lily Pads & Swimming Koi
+    // 7. Koi Pond, Mountain Waterfall, Custom Water Shader, Lily Pads & Swimming Koi
     this.pond = buildPondAndKoi(textures);
     this.scene.add(this.pond.group);
     onProgress?.(80);
 
-    // 8. Dense Cedars, Maples, Bamboo, Ferns, Grass, Boulders & Drifting Leaves
+    // 8. Dense Cedars, Maples, Bamboo, Ferns, Grass, Boulders, Leaves & Fireflies
     this.vegetation = buildVegetation(textures);
     this.scene.add(this.vegetation.group);
     onProgress?.(92);
 
-    // 9. Atmosphere (Physical Sky, Fog, Height Mist, God Rays, Sun/Hemi Lights)
+    // 9. Atmosphere (Physical Sky, Clouds, Fog, Height Mist, God Rays, Sun/Hemi Lights)
     this.atmosphere = new AtmosphereSystem(this.scene);
     this.scene.add(this.atmosphere.group);
 
@@ -122,15 +128,18 @@ export class ShrineSceneManager {
 
     const allCircleColliders = [
       ...arch.circleColliders,
+      ...expanded.circleColliders,
       ...this.lanterns.colliders,
       ...this.vegetation.colliders,
     ];
+
+    const allBoxColliders = [...arch.boxColliders, ...expanded.boxColliders];
 
     this.player = new PlayerController(
       this.camera,
       canvas,
       allCircleColliders,
-      arch.boxColliders,
+      allBoxColliders,
       {
         onModeChange: (mode) => {
           this.hud?.setActiveMode(mode);
@@ -174,6 +183,8 @@ export class ShrineSceneManager {
       paramView === 'bridge' ||
       paramView === 'steps' ||
       paramView === 'courtyard' ||
+      paramView === 'waterfall' ||
+      paramView === 'pagoda' ||
       paramView === 'overlook'
     ) {
       this.player.snapToViewpoint(paramView);
@@ -368,7 +379,7 @@ export class ShrineSceneManager {
 
     this.lanterns.update(this.elapsedTime, state.lanternMultiplier, this.camera.position);
     this.pond.update(this.elapsedTime, dt);
-    this.vegetation.update(this.elapsedTime, dt);
+    this.vegetation.update(this.elapsedTime, dt, state.starIntensity);
     this.audio.update(dt, this.camera.position);
 
     if (this.quality === 'low' && !this.post.isBloomEnabled() && !this.post.isAOEnabled()) {

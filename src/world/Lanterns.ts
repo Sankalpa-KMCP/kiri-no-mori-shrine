@@ -85,6 +85,19 @@ export function buildStoneLanterns(textures: TextureLibrary): LanternSystem {
     { x: 5.2, z: -24.2, yOverride: COURTYARD_Y, style: 'tachi', lightRange: 16 },
     { x: -9.6, z: -28.0, yOverride: COURTYARD_Y, style: 'tachi', lightRange: 14 },
     { x: 9.6, z: -28.0, yOverride: COURTYARD_Y, style: 'tachi', lightRange: 14 },
+
+    // Expanded West Bamboo Trail & Waterfall Teahouse
+    { x: -11.5, z: 14.8, style: 'tachi', lightRange: 12 },
+    { x: -18.2, z: 15.6, style: 'yukimi', lightRange: 13 },
+
+    // Expanded East Inari Fox Sub-Shrine Grove
+    { x: 18.8, z: -20.5, style: 'tachi', lightRange: 12 },
+    { x: 24.4, z: -20.2, style: 'tachi', lightRange: 13 },
+
+    // Expanded North Summit Terrace (Pagoda, Overlook & Sacred Cedar)
+    { x: -5.4, z: -51.5, style: 'tachi', lightRange: 15 },
+    { x: 5.4, z: -51.5, style: 'tachi', lightRange: 15 },
+    { x: -10.5, z: -50.8, style: 'tachi', lightRange: 15 },
   ];
 
   placements.forEach((p, idx) => {

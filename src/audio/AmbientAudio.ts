@@ -17,6 +17,7 @@ export class AmbientAudio {
   private chimeTimer = 4.5;
 
   private readonly pondCenter = new THREE.Vector3(2.4, 0.55, 22.0);
+  private readonly waterfallCenter = new THREE.Vector3(-28.0, 4.0, 20.8);
   // Traditional Japanese Yo / pentatonic scale frequencies (Hz)
   private readonly pentatonic = [293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
 
@@ -127,9 +128,12 @@ export class AmbientAudio {
   update(dt: number, listenerPos: THREE.Vector3): void {
     if (!this.enabled || !this.ctx || !this.waterGain) return;
 
-    // Modulate flowing water volume by proximity to the koi pond
-    const dist = listenerPos.distanceTo(this.pondCenter);
-    const proximity = clamp(1.0 - (dist - 4.0) / 34.0, 0.04, 1.0);
+    // Modulate flowing water volume by proximity to the koi pond or west mountain waterfall
+    const distPond = listenerPos.distanceTo(this.pondCenter);
+    const distFall = listenerPos.distanceTo(this.waterfallCenter);
+    const proxPond = clamp(1.0 - (distPond - 4.0) / 34.0, 0.04, 1.0);
+    const proxFall = clamp(1.0 - (distFall - 3.0) / 32.0, 0.0, 1.0) * 1.45;
+    const proximity = Math.max(proxPond, proxFall);
     this.waterGain.gain.setTargetAtTime(proximity * 0.34, this.ctx.currentTime, 0.2);
 
     // Organic distant wooden/temple chimes

@@ -97,7 +97,9 @@ export class HUDController {
       Digit2: 'bridge',
       Digit3: 'steps',
       Digit4: 'courtyard',
-      Digit5: 'overlook',
+      Digit5: 'waterfall',
+      Digit6: 'pagoda',
+      Digit7: 'overlook',
     };
 
     window.addEventListener('keydown', (e) => {

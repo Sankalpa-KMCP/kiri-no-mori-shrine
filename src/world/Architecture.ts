@@ -148,6 +148,11 @@ export function buildArchitecture(textures: TextureLibrary): ArchitectureResult 
   // 1. Grand Entrance Torii
   const grandToriiZ = 36.0;
   const grandToriiY = getTerrainHeight(0, grandToriiZ);
+  const plaqueFaceMat = new THREE.MeshStandardMaterial({
+    map: textures.shrinePlaqueMap,
+    roughness: 0.42,
+    metalness: 0.25,
+  });
   const grandTorii = createToriiGate({
     span: 5.8,
     height: 7.4,
@@ -156,6 +161,7 @@ export function buildArchitecture(textures: TextureLibrary): ArchitectureResult 
     darkStoneMat,
     blackLacquerMat,
     agedGoldMat,
+    plaqueFaceMat,
     hasPlaque: true,
     baseSink: 0.85,
   });
@@ -261,6 +267,7 @@ interface ToriiOptions {
   darkStoneMat: THREE.Material;
   blackLacquerMat: THREE.Material;
   agedGoldMat: THREE.Material;
+  plaqueFaceMat?: THREE.Material;
   hasPlaque: boolean;
   baseSink: number;
 }
@@ -390,7 +397,7 @@ function createToriiGate(opts: ToriiOptions): THREE.Group {
 
     const plaqueInner = new THREE.Mesh(
       new THREE.BoxGeometry(pillarRadius * 1.75, strutH * 0.72, pillarRadius * 0.38),
-      blackLacquerMat
+      opts.plaqueFaceMat ?? blackLacquerMat
     );
     plaqueInner.position.set(0, nukiY + strutH * 0.5, pillarRadius * 0.6);
     g.add(plaqueInner);

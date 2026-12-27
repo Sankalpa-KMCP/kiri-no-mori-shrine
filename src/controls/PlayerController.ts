@@ -12,6 +12,8 @@ import {
   BRIDGE_Z_NORTH,
   BRIDGE_Z_SOUTH,
   COURTYARD_Y,
+  SUMMIT_Y,
+  TEAHOUSE_Y,
   WATER_LEVEL,
   getPondMask,
   getSurfaceType,
@@ -49,11 +51,25 @@ export const VIEWPOINTS: Record<ViewpointId, Viewpoint> = {
     lookAt: new THREE.Vector3(0.0, COURTYARD_Y + 3.4, -31.8),
     preferredMode: 'walk',
   },
+  waterfall: {
+    id: 'waterfall',
+    label: 'Waterfall',
+    position: new THREE.Vector3(-19.5, TEAHOUSE_Y + 2.05, 13.6),
+    lookAt: new THREE.Vector3(-28.5, 4.8, 20.8),
+    preferredMode: 'walk',
+  },
+  pagoda: {
+    id: 'pagoda',
+    label: 'Summit Pagoda',
+    position: new THREE.Vector3(2.8, SUMMIT_Y + 2.1, -48.2),
+    lookAt: new THREE.Vector3(-9.5, SUMMIT_Y + 5.8, -56.5),
+    preferredMode: 'walk',
+  },
   overlook: {
     id: 'overlook',
     label: 'Overlook',
-    position: new THREE.Vector3(24.5, 21.8, 13.5),
-    lookAt: new THREE.Vector3(-1.0, 9.2, -12.0),
+    position: new THREE.Vector3(28.0, 26.5, 14.0),
+    lookAt: new THREE.Vector3(-2.0, 12.5, -24.0),
     preferredMode: 'fly',
   },
 };
@@ -431,10 +447,10 @@ export class PlayerController {
       this.camera.position.addScaledVector(this.velocity, clampedDt);
 
       // Soft world boundary in Free-Fly
-      this.camera.position.x = clamp(this.camera.position.x, -70, 70);
-      this.camera.position.z = clamp(this.camera.position.z, -70, 70);
+      this.camera.position.x = clamp(this.camera.position.x, -92, 92);
+      this.camera.position.z = clamp(this.camera.position.z, -92, 82);
       const minY = Math.max(getWalkHeight(this.camera.position.x, this.camera.position.z), WATER_LEVEL) + 0.6;
-      this.camera.position.y = clamp(this.camera.position.y, minY, 48);
+      this.camera.position.y = clamp(this.camera.position.y, minY, 56);
       return;
     }
 
@@ -456,9 +472,9 @@ export class PlayerController {
     let nextX = this.camera.position.x + this.velocity.x * clampedDt;
     let nextZ = this.camera.position.z + this.velocity.z * clampedDt;
 
-    // World playable bounds
-    nextX = clamp(nextX, -42, 42);
-    nextZ = clamp(nextZ, -45, 52);
+    // Expanded world playable bounds (Waterfall Gorge, Inari Grove, Summit Pagoda)
+    nextX = clamp(nextX, -58, 58);
+    nextZ = clamp(nextZ, -68, 54);
 
     // Prevent wading into deep koi pond unless safely on the arched bridge
     const onBridge =

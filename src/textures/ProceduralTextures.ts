@@ -101,11 +101,16 @@ export class TextureLibrary {
   readonly bambooCulm: PBRTextureSet;
   readonly forestGround: PBRTextureSet;
   readonly courtyardGravel: PBRTextureSet;
+  readonly mapleFoliageMap: THREE.CanvasTexture;
+  readonly cedarBoughMap: THREE.CanvasTexture;
+  readonly bambooLeafMap: THREE.CanvasTexture;
+  readonly shrinePlaqueMap: THREE.CanvasTexture;
 
   constructor() {
     const isMobile =
       typeof window !== 'undefined' &&
-      (window.innerWidth < 768 || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent));
+      (Math.min(window.innerWidth, window.innerHeight) < 768 ||
+        /iPhone|iPad|iPod|Android/i.test(navigator.userAgent));
     const sz = isMobile ? 256 : 384;
     this.mossyGranite = this.createMossyGranite(sz, 0.42);
     this.darkStone = this.createMossyGranite(sz, 0.16, true);
@@ -116,6 +121,10 @@ export class TextureLibrary {
     this.bambooCulm = this.createBambooCulm(isMobile ? 128 : 256);
     this.forestGround = this.createForestGround(sz);
     this.courtyardGravel = this.createCourtyardGravel(sz);
+    this.mapleFoliageMap = this.createMapleFoliageTexture(256);
+    this.cedarBoughMap = this.createCedarBoughTexture(256);
+    this.bambooLeafMap = this.createBambooLeafTexture(256);
+    this.shrinePlaqueMap = this.createShrinePlaqueTexture(256, 384);
   }
 
   private createMossyGranite(size: number, mossAmount: number, darker = false): PBRTextureSet {
@@ -554,6 +563,206 @@ export class TextureLibrary {
       roughnessMap: configureTexture(buildGrayscaleCanvas(rough, size), false, 8, 8),
       aoMap: configureTexture(buildGrayscaleCanvas(ao, size), false, 8, 8),
     };
+  }
+
+  private createMapleFoliageTexture(size: number): THREE.CanvasTexture {
+    const [canvas, ctx] = createCanvas(size);
+    ctx.clearRect(0, 0, size, size);
+
+    // Subtle dark branches radiating from center
+    ctx.strokeStyle = '#3b241c';
+    ctx.lineCap = 'round';
+    for (let b = 0; b < 6; b++) {
+      const a = (b / 6) * Math.PI * 2 + 0.3;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(size * 0.5, size * 0.52);
+      ctx.quadraticCurveTo(
+        size * 0.5 + Math.cos(a + 0.25) * size * 0.2,
+        size * 0.5 + Math.sin(a + 0.25) * size * 0.2,
+        size * 0.5 + Math.cos(a) * size * 0.38,
+        size * 0.5 + Math.sin(a) * size * 0.38
+      );
+      ctx.stroke();
+    }
+
+    const drawMomijiLeaf = (cx: number, cy: number, r: number, rot: number, fill: string, vein: string) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      const lobes = 7;
+      for (let i = 0; i < lobes; i++) {
+        const a = -Math.PI * 0.85 + (i / (lobes - 1)) * Math.PI * 1.7;
+        const lobeLen = r * (0.68 + 0.34 * Math.cos(a * 0.9));
+        const midA = a - 0.17;
+        const nextA = a + 0.17;
+        if (i === 0) ctx.moveTo(0, r * 0.12);
+        ctx.lineTo(Math.sin(midA) * lobeLen * 0.42, -Math.cos(midA) * lobeLen * 0.42);
+        ctx.lineTo(Math.sin(a) * lobeLen, -Math.cos(a) * lobeLen);
+        ctx.lineTo(Math.sin(nextA) * lobeLen * 0.44, -Math.cos(nextA) * lobeLen * 0.44);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Delicate leaf veins
+      ctx.strokeStyle = vein;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      for (let i = 1; i < lobes - 1; i++) {
+        const a = -Math.PI * 0.85 + (i / (lobes - 1)) * Math.PI * 1.7;
+        const lobeLen = r * (0.62 + 0.3 * Math.cos(a * 0.9));
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.sin(a) * lobeLen * 0.78, -Math.cos(a) * lobeLen * 0.78);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const shades = [
+      ['#7f1a15', '#5a110e'],
+      ['#a82419', '#791811'],
+      ['#c9351e', '#942113'],
+      ['#df5322', '#a83315'],
+      ['#e97a29', '#b85418'],
+      ['#f2a238', '#c4741f'],
+    ];
+
+    // Deterministic spiral distribution of 44 overlapping momiji leaves
+    for (let i = 0; i < 44; i++) {
+      const t = i / 44;
+      const dist = Math.sqrt(t) * size * 0.41;
+      const theta = i * 2.39996;
+      const cx = size * 0.5 + Math.cos(theta) * dist;
+      const cy = size * 0.5 + Math.sin(theta) * dist;
+      const r = size * (0.095 + ((i * 19) % 7) * 0.008);
+      const rot = theta + ((i * 13) % 10) * 0.25;
+      // Brighter warm leaves toward outer edges, deeper crimson in interior
+      const shadeIdx = Math.min(shades.length - 1, Math.floor(t * shades.length * 0.85 + ((i * 7) % 2)));
+      drawMomijiLeaf(cx, cy, r, rot, shades[shadeIdx][0], shades[shadeIdx][1]);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  private createCedarBoughTexture(size: number): THREE.CanvasTexture {
+    const [canvas, ctx] = createCanvas(size);
+    ctx.clearRect(0, 0, size, size);
+
+    // Central woody branch stem
+    ctx.strokeStyle = '#3b2c20';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(size * 0.5, size * 0.94);
+    ctx.quadraticCurveTo(size * 0.48, size * 0.5, size * 0.5, size * 0.08);
+    ctx.stroke();
+
+    // Dense feathered Japanese sugi cedar needle sprays
+    const greens = ['#172b19', '#1f3820', '#294828', '#33582d', '#3e6633'];
+    for (let i = 0; i < 160; i++) {
+      const t = i / 160;
+      const y = size * (0.1 + t * 0.82);
+      const spread = Math.sin(t * Math.PI * 0.92) * size * 0.42;
+      const side = i % 2 === 0 ? 1 : -1;
+      const len = spread * (0.45 + ((i * 29) % 11) * 0.055);
+      const xStart = size * 0.5 + side * ((i * 7) % 5) * 1.4;
+      const xEnd = xStart + side * len;
+      const yEnd = y - len * (0.28 + ((i * 13) % 5) * 0.05);
+
+      ctx.strokeStyle = greens[Math.min(greens.length - 1, Math.floor(((i * 17) % 10) / 2))];
+      ctx.lineWidth = 2.6 + (1 - t) * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(xStart, y);
+      ctx.lineTo(xEnd, yEnd);
+      ctx.stroke();
+
+      // Fine secondary needle tufts
+      ctx.lineWidth = 1.6;
+      for (let k = 0; k < 3; k++) {
+        const kt = 0.35 + k * 0.28;
+        const nx = lerp(xStart, xEnd, kt);
+        const ny = lerp(y, yEnd, kt);
+        ctx.beginPath();
+        ctx.moveTo(nx, ny);
+        ctx.lineTo(nx + side * 7, ny - 8 + (k - 1) * 4);
+        ctx.stroke();
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  private createBambooLeafTexture(size: number): THREE.CanvasTexture {
+    const [canvas, ctx] = createCanvas(size);
+    ctx.clearRect(0, 0, size, size);
+
+    const greens = ['#325525', '#416b2e', '#528036', '#67943e'];
+    // 26 delicate lance-shaped bamboo leaves fanning gracefully outward
+    for (let i = 0; i < 26; i++) {
+      const t = i / 26;
+      const a = -Math.PI * 0.82 + t * Math.PI * 1.64 + ((i * 11) % 5 - 2) * 0.06;
+      const baseX = size * 0.5 + Math.cos(a) * size * 0.08;
+      const baseY = size * 0.52 + Math.sin(a) * size * 0.08;
+      const len = size * (0.28 + ((i * 17) % 7) * 0.025);
+      const w = size * 0.042;
+
+      ctx.save();
+      ctx.translate(baseX, baseY);
+      ctx.rotate(a);
+      ctx.fillStyle = greens[i % greens.length];
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(len * 0.45, -w, len, 0);
+      ctx.quadraticCurveTo(len * 0.45, w, 0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  private createShrinePlaqueTexture(width: number, height: number): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d')!;
+
+    // Deep lacquered dark wood background
+    ctx.fillStyle = '#151416';
+    ctx.fillRect(0, 0, width, height);
+
+    // Ornate gold inner border
+    ctx.strokeStyle = '#d4af52';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(14, 14, width - 28, height - 28);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(26, 26, width - 52, height - 52);
+
+    // Vertical gold-leaf kanji calligraphy: 霧の森神社
+    ctx.fillStyle = '#e6c56c';
+    ctx.font = 'bold 54px "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const chars = ['霧', 'の', '森', '神', '社'];
+    chars.forEach((ch, idx) => {
+      ctx.fillText(ch, width * 0.5, 68 + idx * 62);
+    });
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 }
 

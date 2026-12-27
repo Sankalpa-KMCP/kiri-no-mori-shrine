@@ -6,7 +6,14 @@ export type QualityPreset = 'high' | 'medium' | 'low';
 
 export type CameraMode = 'walk' | 'fly';
 
-export type ViewpointId = 'entrance' | 'bridge' | 'steps' | 'courtyard' | 'overlook';
+export type ViewpointId =
+  | 'entrance'
+  | 'bridge'
+  | 'steps'
+  | 'courtyard'
+  | 'overlook'
+  | 'waterfall'
+  | 'pagoda';
 
 export type SurfaceType = 'earth' | 'stone' | 'wood' | 'gravel';
 
