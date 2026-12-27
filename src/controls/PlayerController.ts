@@ -12,8 +12,12 @@ import {
   BRIDGE_Z_NORTH,
   BRIDGE_Z_SOUTH,
   COURTYARD_Y,
+  HERMITAGE_Y,
+  PEAK_Y,
   SUMMIT_Y,
   TEAHOUSE_Y,
+  TREASURE_Y,
+  VILLAGE_Y,
   WATER_LEVEL,
   getPondMask,
   getSurfaceType,
@@ -23,6 +27,13 @@ import {
 import { clamp } from '../utils/Noise';
 
 export const VIEWPOINTS: Record<ViewpointId, Viewpoint> = {
+  village: {
+    id: 'village',
+    label: 'Shrine Village',
+    position: new THREE.Vector3(0.0, VILLAGE_Y + 1.9, 76.0),
+    lookAt: new THREE.Vector3(-4.0, VILLAGE_Y + 2.5, 64.0),
+    preferredMode: 'walk',
+  },
   entrance: {
     id: 'entrance',
     label: 'Entrance Torii',
@@ -46,9 +57,9 @@ export const VIEWPOINTS: Record<ViewpointId, Viewpoint> = {
   },
   courtyard: {
     id: 'courtyard',
-    label: 'Courtyard',
-    position: new THREE.Vector3(-2.6, COURTYARD_Y + 1.85, -18.2),
-    lookAt: new THREE.Vector3(0.0, COURTYARD_Y + 3.4, -31.8),
+    label: 'Haiden Courtyard',
+    position: new THREE.Vector3(-2.4, COURTYARD_Y + 1.85, -18.6),
+    lookAt: new THREE.Vector3(0.0, COURTYARD_Y + 3.2, -31.8),
     preferredMode: 'walk',
   },
   waterfall: {
@@ -58,6 +69,20 @@ export const VIEWPOINTS: Record<ViewpointId, Viewpoint> = {
     lookAt: new THREE.Vector3(-28.5, 4.8, 20.8),
     preferredMode: 'walk',
   },
+  hermitage: {
+    id: 'hermitage',
+    label: 'Zen Hermitage',
+    position: new THREE.Vector3(-56.5, HERMITAGE_Y + 1.9, 7.5),
+    lookAt: new THREE.Vector3(-60.0, HERMITAGE_Y + 2.4, -2.0),
+    preferredMode: 'walk',
+  },
+  treasure: {
+    id: 'treasure',
+    label: 'Treasure Hall',
+    position: new THREE.Vector3(46.0, TREASURE_Y + 1.9, -22.0),
+    lookAt: new THREE.Vector3(58.0, TREASURE_Y + 2.8, -22.0),
+    preferredMode: 'walk',
+  },
   pagoda: {
     id: 'pagoda',
     label: 'Summit Pagoda',
@@ -65,11 +90,18 @@ export const VIEWPOINTS: Record<ViewpointId, Viewpoint> = {
     lookAt: new THREE.Vector3(-9.5, SUMMIT_Y + 5.8, -56.5),
     preferredMode: 'walk',
   },
+  honden: {
+    id: 'honden',
+    label: 'Cloud Honden',
+    position: new THREE.Vector3(0.0, PEAK_Y + 1.95, -94.5),
+    lookAt: new THREE.Vector3(0.0, PEAK_Y + 3.8, -108.5),
+    preferredMode: 'walk',
+  },
   overlook: {
     id: 'overlook',
-    label: 'Overlook',
-    position: new THREE.Vector3(28.0, 26.5, 14.0),
-    lookAt: new THREE.Vector3(-2.0, 12.5, -24.0),
+    label: 'Grand Overlook',
+    position: new THREE.Vector3(38.0, 38.0, 26.0),
+    lookAt: new THREE.Vector3(-4.0, 14.0, -32.0),
     preferredMode: 'fly',
   },
 };
@@ -447,15 +479,15 @@ export class PlayerController {
       this.camera.position.addScaledVector(this.velocity, clampedDt);
 
       // Soft world boundary in Free-Fly
-      this.camera.position.x = clamp(this.camera.position.x, -92, 92);
-      this.camera.position.z = clamp(this.camera.position.z, -92, 82);
+      this.camera.position.x = clamp(this.camera.position.x, -155, 155);
+      this.camera.position.z = clamp(this.camera.position.z, -160, 145);
       const minY = Math.max(getWalkHeight(this.camera.position.x, this.camera.position.z), WATER_LEVEL) + 0.6;
-      this.camera.position.y = clamp(this.camera.position.y, minY, 56);
+      this.camera.position.y = clamp(this.camera.position.y, minY, 82);
       return;
     }
 
     // First-Person Walk Mode (proportional analog speed)
-    const walkSpeed = isSprinting ? 7.6 : 4.4;
+    const walkSpeed = isSprinting ? 7.8 : 4.5;
     const forwardXZ = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const rightXZ = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
@@ -472,9 +504,9 @@ export class PlayerController {
     let nextX = this.camera.position.x + this.velocity.x * clampedDt;
     let nextZ = this.camera.position.z + this.velocity.z * clampedDt;
 
-    // Expanded world playable bounds (Waterfall Gorge, Inari Grove, Summit Pagoda)
-    nextX = clamp(nextX, -58, 58);
-    nextZ = clamp(nextZ, -68, 54);
+    // Full 440m open sanctuary playable bounds (Village, Hot Springs, Hermitage, Treasure Hall, Bell Tower, Cloud Honden)
+    nextX = clamp(nextX, -115, 115);
+    nextZ = clamp(nextZ, -132, 118);
 
     // Prevent wading into deep koi pond unless safely on the arched bridge
     const onBridge =
@@ -508,8 +540,9 @@ export class PlayerController {
       }
     }
 
-    // Resolve box colliders (shrine pavilion, bridge side railings)
+    // Resolve box colliders (shrine walls, bridge railings, closed sliding doors)
     for (const b of this.boxColliders) {
+      if (b.active === false) continue;
       const closestX = clamp(nextX, b.minX, b.maxX);
       const closestZ = clamp(nextZ, b.minZ, b.maxZ);
       const dx = nextX - closestX;

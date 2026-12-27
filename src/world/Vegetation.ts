@@ -7,18 +7,29 @@ import {
   BRIDGE_Z_SOUTH,
   REAR_STAIR_Z_END,
   REAR_STAIR_Z_START,
+  SKY_STAIR_Z_END,
+  SKY_STAIR_Z_START,
   STAIR_Z_END,
   WATER_LEVEL,
+  getBellTowerMask,
   getCourtyardMask,
   getEastTrailCenterZ,
+  getEastTreasureTrailCenterZ,
+  getHermitageMask,
   getInariMask,
+  getOnsenMask,
   getPathCenterX,
+  getPeakMask,
   getPondMask,
   getRearStairCenterX,
   getSummitMask,
   getTeahouseMask,
   getTerrainHeight,
+  getTreasureMask,
+  getVillageMask,
+  getWestOnsenTrailCenterZ,
   getWestTrailCenterZ,
+  getZenGardenMask,
 } from './Terrain';
 import { clamp, mulberry32 } from '../utils/Noise';
 
@@ -57,12 +68,7 @@ interface FireflyNode {
 }
 
 /**
- * Realistic Japanese mountain forest:
- * - Sculpted ruffled-bough Japanese Cedars (Sugi) with organic buttress roots
- * - Alpha-cutout serrated Japanese Maples (Momiji) with layered leaf canopy cards
- * - Dense Arashiyama-style Bamboo Groves with feathery alpha-cutout leaf fans
- * - Wind-animated forest grass, woodland ferns, mossy boulders, and fallen autumn leaves
- * - Drifting autumn maple leaves + glowing Twilight Fireflies (Hotaru) / sunlit pollen motes
+ * Realistic Japanese mountain forest across the full 440m open sanctuary world.
  */
 export function buildVegetation(textures: TextureLibrary): VegetationSystem {
   const group = new THREE.Group();
@@ -78,35 +84,37 @@ export function buildVegetation(textures: TextureLibrary): VegetationSystem {
 
   const isClearZone = (x: number, z: number, extraMargin = 0): boolean => {
     if (getPondMask(x, z) > 0.04) return true;
+    if (getVillageMask(x, z) > 0.35) return true;
     if (getCourtyardMask(x, z) > 0.56) return true;
     if (getTeahouseMask(x, z) > 0.45) return true;
+    if (getOnsenMask(x, z) > 0.35) return true;
+    if (getHermitageMask(x, z) > 0.35) return true;
     if (getInariMask(x, z) > 0.48) return true;
+    if (getTreasureMask(x, z) > 0.35) return true;
+    if (getZenGardenMask(x, z) > 0.35) return true;
+    if (getBellTowerMask(x, z) > 0.38) return true;
     if (getSummitMask(x, z) > 0.52) return true;
+    if (getPeakMask(x, z) > 0.4) return true;
     if (Math.abs(x) < 9.5 && z < -23 && z > -39) return true;
-    // Main pilgrimage path & stairs
-    if (z <= 48 && z >= STAIR_Z_END - 2) {
-      if (Math.abs(x - getPathCenterX(z)) < 4.3 + extraMargin) return true;
+
+    // Main pilgrimage path, village avenue & stairs
+    if (z <= 108 && z >= STAIR_Z_END - 2) {
+      if (Math.abs(x - getPathCenterX(z)) < 4.5 + extraMargin) return true;
     }
-    // Bridge approaches
     if (z <= BRIDGE_Z_SOUTH + 3 && z >= BRIDGE_Z_NORTH - 3 && Math.abs(x) < 3.6 + extraMargin) {
       return true;
     }
-    // West Bamboo Trail
-    if (x <= -2.5 && x >= -22.5 && Math.abs(z - getWestTrailCenterZ(x)) < 2.8 + extraMargin) {
-      return true;
-    }
-    // East Inari Trail
-    if (x >= 12.5 && x <= 27.5 && Math.abs(z - getEastTrailCenterZ(x)) < 2.8 + extraMargin) {
-      return true;
-    }
-    // Rear Summit Staircase
-    if (
-      z <= REAR_STAIR_Z_START + 2 &&
-      z >= REAR_STAIR_Z_END - 2 &&
-      Math.abs(x - getRearStairCenterX(z)) < 3.2 + extraMargin
-    ) {
-      return true;
-    }
+    // West Bamboo & Onsen Trails
+    if (x <= -2.5 && x >= -22.5 && Math.abs(z - getWestTrailCenterZ(x)) < 2.8 + extraMargin) return true;
+    if (x <= -22.0 && x >= -57.0 && Math.abs(z - getWestOnsenTrailCenterZ(x)) < 3.0 + extraMargin) return true;
+    if (z <= 21 && z >= -3 && Math.abs(x + 58) < 4.5 + extraMargin) return true;
+    // East Inari, Treasure, Zen & Bell Trails
+    if (x >= 12.5 && x <= 27.5 && Math.abs(z - getEastTrailCenterZ(x)) < 2.8 + extraMargin) return true;
+    if (x >= 27.5 && x <= 58.5 && Math.abs(z - getEastTreasureTrailCenterZ(x)) < 3.0 + extraMargin) return true;
+    if (z >= -47 && z <= 6 && Math.abs(x - 56) < 4.5 + extraMargin) return true;
+    // Rear & Alpine Sky Staircases
+    if (z <= REAR_STAIR_Z_START + 2 && z >= REAR_STAIR_Z_END - 2 && Math.abs(x - getRearStairCenterX(z)) < 3.2 + extraMargin) return true;
+    if (z <= SKY_STAIR_Z_START + 2 && z >= SKY_STAIR_Z_END - 2 && Math.abs(x) < 4.2 + extraMargin) return true;
     return false;
   };
 
@@ -136,14 +144,14 @@ export function buildVegetation(textures: TextureLibrary): VegetationSystem {
     flutter: 0.03,
   });
 
-  const cedarTarget = isMobile ? 96 : 138;
+  const cedarTarget = isMobile ? 145 : 220;
   const cedarPlacements: Array<{ x: number; y: number; z: number; scale: number; rot: number }> = [];
   let attempts = 0;
-  while (cedarPlacements.length < cedarTarget && attempts < 3400) {
+  while (cedarPlacements.length < cedarTarget && attempts < 5500) {
     attempts++;
-    const x = (rand() - 0.5) * 148;
-    const z = (rand() - 0.5) * 150 - 12;
-    if (isClearZone(x, z, 1.8)) continue;
+    const x = (rand() - 0.5) * 235;
+    const z = (rand() - 0.5) * 255 - 12;
+    if (isClearZone(x, z, 2.0)) continue;
     let tooClose = false;
     for (const c of cedarPlacements) {
       const dx = c.x - x;
@@ -268,10 +276,26 @@ export function buildVegetation(textures: TextureLibrary): VegetationSystem {
     // NEW: Framing East Inari Fox Shrine Grove
     { x: 22.8, z: -17.0, scale: 1.18 },
     { x: 31.2, z: -24.8, scale: 1.22 },
-    // NEW: Framing North Summit Pagoda & Overlook
+    // Framing North Summit Pagoda & Overlook
     { x: -15.5, z: -51.5, scale: 1.26 },
     { x: -4.2, z: -61.5, scale: 1.22 },
     { x: 14.5, z: -49.5, scale: 1.18 },
+    // NEW: South Mountain Village
+    { x: -8.5, z: 58.0, scale: 1.2 },
+    { x: 8.5, z: 58.5, scale: 1.16 },
+    { x: 12.0, z: 86.0, scale: 1.22 },
+    // NEW: West Hot Springs & Monk's Hermitage
+    { x: -48.5, z: 24.5, scale: 1.25 },
+    { x: -64.0, z: 16.0, scale: 1.2 },
+    { x: -53.0, z: -5.5, scale: 1.18 },
+    // NEW: East Treasure Hall, Zen Garden & Bell Tower
+    { x: 48.0, z: -15.5, scale: 1.22 },
+    { x: 64.5, z: -14.0, scale: 1.18 },
+    { x: 47.0, z: 7.5, scale: 1.24 },
+    { x: 46.5, z: -42.0, scale: 1.16 },
+    // NEW: Cloud-Peak Honden Sanctuary
+    { x: -14.5, z: -96.5, scale: 1.28 },
+    { x: 14.5, z: -96.5, scale: 1.28 },
   ];
 
   // Additional scenic hillside maples

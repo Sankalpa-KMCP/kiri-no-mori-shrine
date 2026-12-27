@@ -8,6 +8,7 @@ export interface HUDCallbacks {
   onBloomToggle: (enabled: boolean) => void;
   onAOToggle: (enabled: boolean) => void;
   onAudioToggle: () => boolean;
+  onDoorToggle?: () => void;
 }
 
 export class HUDController {
@@ -93,13 +94,16 @@ export class HUDController {
 
   private bindHotkeys(): void {
     const viewKeys: Record<string, ViewpointId> = {
-      Digit1: 'entrance',
-      Digit2: 'bridge',
-      Digit3: 'steps',
-      Digit4: 'courtyard',
-      Digit5: 'waterfall',
-      Digit6: 'pagoda',
-      Digit7: 'overlook',
+      Digit1: 'village',
+      Digit2: 'entrance',
+      Digit3: 'bridge',
+      Digit4: 'steps',
+      Digit5: 'courtyard',
+      Digit6: 'waterfall',
+      Digit7: 'hermitage',
+      Digit8: 'treasure',
+      Digit9: 'pagoda',
+      Digit0: 'honden',
     };
 
     window.addEventListener('keydown', (e) => {
@@ -107,6 +111,8 @@ export class HUDController {
       const k = e.key.toLowerCase();
       if (e.code === 'KeyH' || k === 'h') {
         this.setCollapsed(!this.collapsed);
+      } else if (e.code === 'KeyE' || k === 'e') {
+        this.callbacks.onDoorToggle?.();
       } else if (e.code === 'KeyF' || k === 'f') {
         const currentMode = document.querySelector<HTMLButtonElement>(
           '#mode-controls button.active'

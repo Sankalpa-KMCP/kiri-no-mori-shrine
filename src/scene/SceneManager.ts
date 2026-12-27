@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { CameraMode, QualityPreset, TimeOfDay, ViewpointId } from '../types';
 import { TextureLibrary } from '../textures/ProceduralTextures';
-import { MountainTerrain } from '../world/Terrain';
+import { MountainTerrain, clearWalkableZones } from '../world/Terrain';
+import { DoorManager } from '../world/DoorSystem';
 import { buildArchitecture } from '../world/Architecture';
 import { buildExpandedLandmarks } from '../world/ExpandedLandmarks';
+import { buildWorldExpansion } from '../world/WorldExpansion';
 import { buildStoneLanterns } from '../world/Lanterns';
 import { buildPondAndKoi } from '../world/PondAndKoi';
 import { buildVegetation } from '../world/Vegetation';
@@ -25,12 +27,18 @@ export class ShrineSceneManager {
   private readonly audio: AmbientAudio;
   private readonly hud: HUDController;
   private readonly appContainer: HTMLElement;
+  private readonly doorManager = new DoorManager();
 
   private readonly pond: ReturnType<typeof buildPondAndKoi>;
   private readonly lanterns: ReturnType<typeof buildStoneLanterns>;
   private readonly vegetation: ReturnType<typeof buildVegetation>;
+  private readonly worldExpansion: ReturnType<typeof buildWorldExpansion>;
   private readonly shrineGlowMaterials: THREE.MeshStandardMaterial[];
   private readonly shrineInteriorLight: THREE.PointLight;
+
+  private readonly doorPromptEl: HTMLElement | null;
+  private readonly doorPromptLabelEl: HTMLElement | null;
+  private mobileJoystick: MobileJoystick | null = null;
 
   private readonly clock = new THREE.Clock();
   private elapsedTime = 0;
@@ -41,9 +49,13 @@ export class ShrineSceneManager {
   private readonly isMobile: boolean;
 
   constructor(canvas: HTMLCanvasElement, onProgress?: (pct: number) => void) {
-    onProgress?.(15);
+    onProgress?.(12);
+    clearWalkableZones();
 
     this.appContainer = document.getElementById('app') ?? document.body;
+    this.doorPromptEl = document.getElementById('door-prompt');
+    this.doorPromptLabelEl = document.getElementById('door-prompt-label');
+
     this.isMobile =
       Math.min(window.innerWidth, window.innerHeight) < 768 ||
       /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
@@ -71,33 +83,41 @@ export class ShrineSceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-    // 2. Scene & Perspective Camera (landscape aspect ratio)
+    // 2. Scene & Perspective Camera (wide 540m far plane for alpine peaks)
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(56, width / height, 0.15, 360);
+    this.camera = new THREE.PerspectiveCamera(56, width / height, 0.15, 540);
 
     // 3. Procedural PBR Textures
     const textures = new TextureLibrary();
-    onProgress?.(38);
+    onProgress?.(32);
 
-    // 4. Sculpted Mountain Terrain & Distant Ridges
+    // 4. Sculpted 440m Mountain Terrain & Distant Alpine Ridges
     const terrain = new MountainTerrain(textures);
     this.scene.add(terrain.group);
-    onProgress?.(52);
+    onProgress?.(46);
 
-    // 5. Architectural Landmarks (Grand Torii, Senbon Torii, Stairs, Bridge, Haiden)
-    const arch = buildArchitecture(textures);
+    // 5. Core Shrine Landmarks (Grand Torii, Senbon Torii, Stairs, Bridge, Enterable Haiden)
+    const arch = buildArchitecture(textures, this.doorManager);
     this.scene.add(arch.group);
 
-    // 5b. Expanded Sanctuary Landmarks (3-Tiered Pagoda, Sacred Cedar, Teahouse, Inari Grove, Chōzuya, Komainu)
+    // 5b. Mid-Mountain Landmarks (3-Tiered Pagoda, Sacred Cedar, Teahouse, Inari Grove, Chōzuya, Komainu)
     const expanded = buildExpandedLandmarks(textures);
     this.scene.add(expanded.group);
 
-    this.shrineGlowMaterials = [...arch.shrineGlowMaterials, ...expanded.glowMaterials];
+    // 5c. Outer World Districts & 6 Additional Enterable Buildings (Village, Onsen/Hermitage, Treasure/Bell/Zen, Cloud Honden)
+    this.worldExpansion = buildWorldExpansion(textures, this.doorManager);
+    this.scene.add(this.worldExpansion.group);
+
+    this.shrineGlowMaterials = [
+      ...arch.shrineGlowMaterials,
+      ...expanded.glowMaterials,
+      ...this.worldExpansion.glowMaterials,
+    ];
     this.shrineInteriorLight = arch.shrineInteriorLight;
     onProgress?.(68);
 
-    // 6. Stone Lanterns (Tōrō) with pooled dynamic PointLights
-    this.lanterns = buildStoneLanterns(textures);
+    // 6. Stone Lanterns (Tōrō) + Pooled Warm Interior Lights
+    this.lanterns = buildStoneLanterns(textures, this.worldExpansion.extraLightAnchors);
     this.scene.add(this.lanterns.group);
 
     // 7. Koi Pond, Mountain Waterfall, Custom Water Shader, Lily Pads & Swimming Koi
@@ -105,7 +125,7 @@ export class ShrineSceneManager {
     this.scene.add(this.pond.group);
     onProgress?.(80);
 
-    // 8. Dense Cedars, Maples, Bamboo, Ferns, Grass, Boulders, Leaves & Fireflies
+    // 8. Dense Cedars, Maples, Bamboo, Ferns, Grass, Boulders, Fallen Leaves & Fireflies
     this.vegetation = buildVegetation(textures);
     this.scene.add(this.vegetation.group);
     onProgress?.(92);
@@ -129,11 +149,16 @@ export class ShrineSceneManager {
     const allCircleColliders = [
       ...arch.circleColliders,
       ...expanded.circleColliders,
+      ...this.worldExpansion.circleColliders,
       ...this.lanterns.colliders,
       ...this.vegetation.colliders,
     ];
 
-    const allBoxColliders = [...arch.boxColliders, ...expanded.boxColliders];
+    const allBoxColliders = [
+      ...arch.boxColliders,
+      ...expanded.boxColliders,
+      ...this.worldExpansion.boxColliders,
+    ];
 
     this.player = new PlayerController(
       this.camera,
@@ -163,14 +188,20 @@ export class ShrineSceneManager {
       onBloomToggle: (enabled) => this.post.setBloomEnabled(enabled),
       onAOToggle: (enabled) => this.post.setAOEnabled(enabled),
       onAudioToggle: () => this.audio.toggle(),
+      onDoorToggle: () => this.toggleNearestDoor(),
     });
     this.hud.setPointerLocked(false);
 
-    // Apply initial quality cleanly (High works reliably on both mobile and desktop)
+    // Wire interactive Door prompt button (tap on mobile or click on desktop)
+    this.doorPromptEl?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleNearestDoor();
+    });
+
     this.setQuality('high');
     this.hud.setActiveQuality('high');
 
-    // Optional URL query params for direct shareable views (?view=courtyard&tod=twilight&hud=0)
+    // Optional URL query params (?view=...&tod=...&hud=0)
     const params = new URLSearchParams(window.location.search);
     const paramTod = params.get('tod') as TimeOfDay | null;
     if (paramTod === 'dawn' || paramTod === 'golden' || paramTod === 'twilight') {
@@ -178,15 +209,20 @@ export class ShrineSceneManager {
       this.hud.setActiveTimeOfDay(paramTod);
     }
     const paramView = params.get('view') as ViewpointId | null;
-    if (
-      paramView === 'entrance' ||
-      paramView === 'bridge' ||
-      paramView === 'steps' ||
-      paramView === 'courtyard' ||
-      paramView === 'waterfall' ||
-      paramView === 'pagoda' ||
-      paramView === 'overlook'
-    ) {
+    const validViews: ViewpointId[] = [
+      'village',
+      'entrance',
+      'bridge',
+      'steps',
+      'courtyard',
+      'waterfall',
+      'hermitage',
+      'treasure',
+      'pagoda',
+      'honden',
+      'overlook',
+    ];
+    if (paramView && validViews.includes(paramView)) {
       this.player.snapToViewpoint(paramView);
       this.hud.setActiveViewpoint(paramView);
     }
@@ -220,13 +256,18 @@ export class ShrineSceneManager {
         this.setQuality(q);
         this.hud.setActiveQuality(q);
       },
+      toggleDoor: () => this.toggleNearestDoor(),
       getCameraPos: () => this.camera.position.toArray(),
     };
 
     this.animate();
   }
 
-  private mobileJoystick: MobileJoystick | null = null;
+  private toggleNearestDoor(): void {
+    this.doorManager.toggleNearestDoor(this.camera.position, () => {
+      this.audio.playDoorSlide();
+    });
+  }
 
   private initMobileJoystick(): void {
     const zone = document.getElementById('joystick-zone');
@@ -282,7 +323,6 @@ export class ShrineSceneManager {
   }
 
   private getViewportSize(): { width: number; height: number } {
-    // Always measure #app so portrait-to-landscape rotated viewports get true landscape dimensions
     const w = Math.max(1, this.appContainer.clientWidth || window.innerWidth);
     const h = Math.max(1, this.appContainer.clientHeight || window.innerHeight);
     return { width: w, height: h };
@@ -335,7 +375,6 @@ export class ShrineSceneManager {
   }
 
   private onOrientationChange = () => {
-    // Allow browser layout to settle after rotation before resizing WebGL canvas
     setTimeout(this.onResize, 120);
   };
 
@@ -357,6 +396,18 @@ export class ShrineSceneManager {
     }
   };
 
+  private updateDoorPrompt(): void {
+    if (!this.doorPromptEl || !this.doorPromptLabelEl) return;
+    const nearest = this.doorManager.getNearestDoor(this.camera.position, 4.8);
+    if (nearest) {
+      const action = nearest.door.isOpen ? 'Close' : 'Open';
+      this.doorPromptLabelEl.textContent = `${nearest.door.label} · ${action}`;
+      this.doorPromptEl.classList.remove('hidden');
+    } else {
+      this.doorPromptEl.classList.add('hidden');
+    }
+  }
+
   private animate = () => {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.elapsedTime += dt;
@@ -364,6 +415,10 @@ export class ShrineSceneManager {
     sharedWindUniforms.uWindTime.value = this.elapsedTime;
 
     this.player.update(dt);
+    this.doorManager.update(dt, this.camera.position, () => {
+      this.audio.playDoorSlide();
+    });
+    this.updateDoorPrompt();
 
     this.atmosphere.update(
       this.elapsedTime,
@@ -379,6 +434,7 @@ export class ShrineSceneManager {
 
     this.lanterns.update(this.elapsedTime, state.lanternMultiplier, this.camera.position);
     this.pond.update(this.elapsedTime, dt);
+    this.worldExpansion.update(this.elapsedTime);
     this.vegetation.update(this.elapsedTime, dt, state.starIntensity);
     this.audio.update(dt, this.camera.position);
 

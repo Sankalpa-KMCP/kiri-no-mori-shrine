@@ -14,7 +14,9 @@ import {
   getPathElevation,
   getPathTangentAngle,
   getTerrainHeight,
+  registerWalkableZone,
 } from './Terrain';
+import { DoorManager, buildHollowEnterableRoom } from './DoorSystem';
 import { lerp, mulberry32 } from '../utils/Noise';
 
 export interface ArchitectureResult {
@@ -31,10 +33,13 @@ export interface ArchitectureResult {
  * - Curved pathway of 14 smaller Senbon Torii gates
  * - Weathered mossy granite staircase & flagstone approach
  * - Arched vermilion wooden bridge (Taikobashi) over the koi pond
- * - Traditional wooden Shrine Pavilion (Haiden) with curved irimoya roof,
- *   rafters, veranda, hanging bronze suzu bell, saisen-bako, and shimenawa with shide.
+ * - Enterable Traditional Wooden Shrine Pavilion (Haiden) with curved irimoya roof,
+ *   sliding kōshido lattice doors, full tatami & altar interior, hanging suzu bell, and shimenawa.
  */
-export function buildArchitecture(textures: TextureLibrary): ArchitectureResult {
+export function buildArchitecture(
+  textures: TextureLibrary,
+  doorManager: DoorManager
+): ArchitectureResult {
   const group = new THREE.Group();
   group.name = 'Architecture';
 
@@ -220,7 +225,7 @@ export function buildArchitecture(textures: TextureLibrary): ArchitectureResult 
     })
   );
 
-  // 5. Traditional Wooden Shrine Pavilion (Haiden)
+  // 5. Enterable Traditional Wooden Shrine Pavilion (Haiden)
   const { haiden, glowMat, interiorLight } = buildHaidenPavilion({
     vermilionMat,
     cedarMat,
@@ -234,18 +239,15 @@ export function buildArchitecture(textures: TextureLibrary): ArchitectureResult 
     strawMat,
     shideMat,
     blackLacquerMat,
+    doorManager,
+    boxColliders,
+    worldX: 0,
+    worldY: COURTYARD_Y,
+    worldZ: -31.8,
   });
   haiden.position.set(0, COURTYARD_Y, -31.8);
   group.add(haiden);
   shrineGlowMaterials.push(glowMat);
-
-  // Shrine pavilion collision volume (allow stepping up to the front offertory box)
-  boxColliders.push({
-    minX: -7.4,
-    maxX: 7.4,
-    minZ: -37.2,
-    maxZ: -25.8,
-  });
 
   // Courtyard stone border terrace edge on the south/west/east drop-offs
   group.add(buildCourtyardDetails(mossyGraniteMat, darkStoneMat, cedarMat, textures));
@@ -700,6 +702,11 @@ function buildHaidenPavilion(mats: {
   strawMat: THREE.Material;
   shideMat: THREE.Material;
   blackLacquerMat: THREE.Material;
+  doorManager: DoorManager;
+  boxColliders: BoxCollider[];
+  worldX: number;
+  worldY: number;
+  worldZ: number;
 }): {
   haiden: THREE.Group;
   glowMat: THREE.MeshStandardMaterial;
@@ -718,6 +725,11 @@ function buildHaidenPavilion(mats: {
     strawMat,
     shideMat,
     blackLacquerMat,
+    doorManager,
+    boxColliders,
+    worldX,
+    worldY,
+    worldZ,
   } = mats;
 
   const g = new THREE.Group();
@@ -725,7 +737,7 @@ function buildHaidenPavilion(mats: {
 
   // 1. Stone foundation plinth (kidan) firmly embedded 0.9m into courtyard
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(14.2, 1.8, 9.6), mossyGraniteMat);
-  plinth.position.set(0, 0.0, 0); // top at y = +0.90, bottom at -0.90
+  plinth.position.set(0, 0.0, 0);
   plinth.castShadow = true;
   plinth.receiveShadow = true;
   g.add(plinth);
@@ -743,6 +755,27 @@ function buildHaidenPavilion(mats: {
   veranda.receiveShadow = true;
   g.add(veranda);
 
+  // Register walkable veranda & front entrance stairs so player walks smoothly right into the Haiden!
+  registerWalkableZone({
+    minX: worldX - 6.8,
+    maxX: worldX + 6.8,
+    minZ: worldZ - 4.5,
+    maxZ: worldZ + 4.55,
+    getY: () => worldY + deckY + 0.12,
+    surface: 'wood',
+  });
+  registerWalkableZone({
+    minX: worldX - 2.0,
+    maxX: worldX + 2.0,
+    minZ: worldZ + 4.5,
+    maxZ: worldZ + 6.3,
+    getY: (_wx, wz) => {
+      const t = Math.max(0, Math.min(1, (worldZ + 6.2 - wz) / 1.7));
+      return worldY + t * (deckY + 0.12);
+    },
+    surface: 'wood',
+  });
+
   // Wooden front stairs (kizahashi) descending from veranda (+Z side)
   const stairW = 3.8;
   for (let i = 0; i < 5; i++) {
@@ -752,7 +785,6 @@ function buildHaidenPavilion(mats: {
     step.receiveShadow = true;
     g.add(step);
   }
-  // Sloped wooden stair side cheek rails
   for (const side of [-1, 1]) {
     const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.45, 2.15), vermilionMat);
     cheek.position.set(side * (stairW * 0.5 + 0.1), 0.72, 5.1);
@@ -769,7 +801,7 @@ function buildHaidenPavilion(mats: {
     g.add(fin);
   }
 
-  // Veranda perimeter balustrades (kōran) leaving central stair opening clear
+  // Veranda perimeter balustrades (kōran)
   const railH = 0.85;
   const addRailSegment = (x1: number, z1: number, x2: number, z2: number) => {
     const dx = x2 - x1;
@@ -801,36 +833,18 @@ function buildHaidenPavilion(mats: {
     g.add(seg);
   };
 
-  // Front left & right railings
   addRailSegment(-6.65, 4.35, -2.05, 4.35);
   addRailSegment(2.05, 4.35, 6.65, 4.35);
-  // Side & rear railings
   addRailSegment(-6.65, -4.35, -6.65, 4.35);
   addRailSegment(6.65, -4.35, 6.65, 4.35);
   addRailSegment(-6.65, -4.35, 6.65, -4.35);
 
-  // 3. Main Sanctuary Hall Walls, Columns & Warm Glowing Shoji Interior
+  // 3. ENTERABLE Sanctuary Hall with Interactive Sliding Lattice Doors & Full Interior
   const hallW = 10.6;
   const hallD = 6.2;
   const wallH = 3.85;
   const wallBaseY = deckY + 0.11;
 
-  // Main dark cedar core body
-  const hallCore = new THREE.Mesh(new THREE.BoxGeometry(hallW, wallH, hallD), darkTimberMat);
-  hallCore.position.set(0, wallBaseY + wallH * 0.5, -0.35);
-  hallCore.castShadow = true;
-  hallCore.receiveShadow = true;
-  g.add(hallCore);
-
-  // White plaster upper frieze band beneath eaves
-  const frieze = new THREE.Mesh(
-    new THREE.BoxGeometry(hallW + 0.08, 0.68, hallD + 0.08),
-    plasterMat
-  );
-  frieze.position.set(0, wallBaseY + wallH - 0.34, -0.35);
-  g.add(frieze);
-
-  // Warm glowing shoji / sanctuary paper screen panels on front and sides
   const glowMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#fff2d2'),
     emissive: new THREE.Color('#ffaa44'),
@@ -839,28 +853,85 @@ function buildHaidenPavilion(mats: {
     metalness: 0.0,
   });
 
-  // Front sliding shoji doors with fine wooden lattice mullions (kōshido)
-  const doorW = 6.6;
-  const doorH = 2.65;
-  const frontShoji = new THREE.Mesh(new THREE.PlaneGeometry(doorW, doorH), glowMat);
-  frontShoji.position.set(0, wallBaseY + doorH * 0.5 + 0.12, hallD * 0.5 - 0.32);
-  g.add(frontShoji);
+  const tatamiMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#b5a978'),
+    roughness: 0.92,
+  });
 
-  // Lattice bars over front shoji
-  const mullionV = new THREE.BoxGeometry(0.06, doorH, 0.08);
-  for (let i = -6; i <= 6; i++) {
-    const bar = new THREE.Mesh(mullionV, darkTimberMat);
-    bar.position.set((i / 6) * (doorW * 0.5), wallBaseY + doorH * 0.5 + 0.12, hallD * 0.5 - 0.29);
-    g.add(bar);
+  const room = buildHollowEnterableRoom({
+    id: 'haiden-main-door',
+    label: 'Haiden Main Sanctuary',
+    worldX,
+    worldY,
+    worldZ,
+    rotY: 0,
+    width: hallW,
+    depth: hallD,
+    wallHeight: wallH,
+    floorOffsetY: wallBaseY,
+    doorWidth: 2.8,
+    doorHeight: 2.55,
+    wallMat: darkTimberMat,
+    frameMat: vermilionMat,
+    doorMat: glowMat,
+    floorMat: tatamiMat,
+    ceilingMat: darkTimberMat,
+    doorManager,
+    boxColliders,
+    localZOffset: -0.35,
+    rampLength: 0, // Veranda & stairs already registered above
+  });
+  g.add(room);
+
+  // Handcrafted Haiden Sanctuary Interior: Tatami borders, Sacred Mirror Altar (Shinza), Offering Stands, & Andon Lanterns
+  const interior = new THREE.Group();
+  interior.position.set(0, wallBaseY + 0.03, -0.35);
+
+  // Tatami mat brocade border strips
+  for (const tz of [-1.4, 0, 1.4]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(hallW - 0.8, 0.02, 0.08), blackLacquerMat);
+    strip.position.set(0, 0.01, tz);
+    interior.add(strip);
   }
-  const mullionH = new THREE.BoxGeometry(doorW + 0.1, 0.06, 0.08);
-  for (let j = 0; j <= 5; j++) {
-    const bar = new THREE.Mesh(mullionH, darkTimberMat);
-    bar.position.set(0, wallBaseY + 0.12 + (j / 5) * doorH, hallD * 0.5 - 0.29);
-    g.add(bar);
+  for (const tx of [-2.4, 0, 2.4]) {
+    const stripV = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, hallD - 0.8), blackLacquerMat);
+    stripV.position.set(tx, 0.01, 0);
+    interior.add(stripV);
   }
 
-  // Side glowing windows
+  // Raised Sacred Inner Altar (Shinza) against the back wall
+  const altarStep = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.36, 1.8), cedarMat);
+  altarStep.position.set(0, 0.18, -1.9);
+  const altarTable = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.72, 1.05), vermilionMat);
+  altarTable.position.set(0, 0.72, -2.05);
+  interior.add(altarStep, altarTable);
+
+  // Gleaming Sacred Mirror (Shinkyō) on carved pedestal
+  const mirrorBase = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.28, 0.32), agedGoldMat);
+  mirrorBase.position.set(0, 1.22, -2.1);
+  const mirrorDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.06, 24), agedGoldMat);
+  mirrorDisc.rotation.x = Math.PI / 2;
+  mirrorDisc.position.set(0, 1.65, -2.1);
+  interior.add(mirrorBase, mirrorDisc);
+
+  // Pair of warm glowing standing paper Andon floor lanterns inside the sanctuary
+  for (const side of [-1, 1]) {
+    const andonBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.42), darkTimberMat);
+    andonBase.position.set(side * 2.8, 0.07, -1.7);
+    const andonCore = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.75, 0.32), glowMat);
+    andonCore.position.set(side * 2.8, 0.52, -1.7);
+    const andonCap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.46), darkTimberMat);
+    andonCap.position.set(side * 2.8, 0.92, -1.7);
+    interior.add(andonBase, andonCore, andonCap);
+
+    // Ceremonial Sanbō offering table
+    const sanbo = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.42, 8), cedarMat);
+    sanbo.position.set(side * 1.1, 1.28, -1.9);
+    interior.add(sanbo);
+  }
+  g.add(interior);
+
+  // Side glowing shoji windows
   for (const side of [-1, 1]) {
     const sideShoji = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.5), glowMat);
     sideShoji.rotation.y = side * (Math.PI / 2);
@@ -874,18 +945,17 @@ function buildHaidenPavilion(mats: {
     }
   }
 
-  // Warm interior sanctuary point light radiating out onto the veranda
-  const interiorLight = new THREE.PointLight('#ff9d3b', 4.5, 16, 1.7);
-  interiorLight.position.set(0, wallBaseY + 2.2, 3.6);
+  // Warm interior sanctuary point light illuminating both the inner altar and the front veranda
+  const interiorLight = new THREE.PointLight('#ff9d3b', 5.2, 18, 1.6);
+  interiorLight.position.set(0, wallBaseY + 2.4, -0.4);
   g.add(interiorLight);
 
-  // Structural perimeter timber columns (vermilion-accented cedar)
+  // Structural perimeter timber columns
   const colGeo = new THREE.CylinderGeometry(0.19, 0.22, wallH + 0.2, 14);
   const colXs = [-5.4, -2.7, 0, 2.7, 5.4];
   const colZs = [-3.55, 2.85];
   for (const cx of colXs) {
     for (const cz of colZs) {
-      // Skip center front column so sanctuary entrance is wide open
       if (cx === 0 && cz > 0) continue;
       const col = new THREE.Mesh(colGeo, vermilionMat);
       col.position.set(cx, wallBaseY + wallH * 0.5, cz);
@@ -893,19 +963,24 @@ function buildHaidenPavilion(mats: {
       col.receiveShadow = true;
       g.add(col);
 
-      // Bracket capital (masugumi)
       const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.62), darkTimberMat);
       bracket.position.set(cx, wallBaseY + wallH - 0.05, cz);
       g.add(bracket);
     }
   }
 
-  // Front porch canopy columns (kōhai) flanking the entrance steps
+  // Front porch canopy columns (kōhai)
   for (const side of [-1, 1]) {
     const pCol = new THREE.Mesh(colGeo, vermilionMat);
     pCol.position.set(side * 2.35, wallBaseY + wallH * 0.5, 4.25);
     pCol.castShadow = true;
     g.add(pCol);
+
+    // Hanging glowing red-gold Chōchin paper lanterns flanking the entrance
+    const chochin = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), glowMat);
+    chochin.scale.set(0.85, 1.35, 0.85);
+    chochin.position.set(side * 2.35, wallBaseY + wallH - 0.95, 4.45);
+    g.add(chochin);
   }
   const porchBeam = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.34, 0.34), vermilionMat);
   porchBeam.position.set(0, wallBaseY + wallH - 0.22, 4.25);
@@ -918,22 +993,20 @@ function buildHaidenPavilion(mats: {
   roofGroup.position.set(0, roofBaseY, -0.15);
   g.add(roofGroup);
 
-  // 5. Offertory Box (Saisen-bako) on front veranda
+  // 5. Offertory Box (Saisen-bako) neatly placed to the right of the entrance so doorway stays wide open!
   const boxGroup = new THREE.Group();
-  boxGroup.position.set(0, wallBaseY + 0.45, 3.85);
-  const boxBody = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.88, 0.92), cedarMat);
+  boxGroup.position.set(2.45, wallBaseY + 0.45, 3.65);
+  const boxBody = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.85, 0.78), cedarMat);
   boxBody.castShadow = true;
   boxBody.receiveShadow = true;
   boxGroup.add(boxBody);
-  // Slatted wooden grate on top
-  for (let s = -3; s <= 3; s++) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.06, 0.06), darkTimberMat);
-    slat.position.set(0, 0.46, s * 0.11);
+  for (let s = -2; s <= 2; s++) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.06, 0.06), darkTimberMat);
+    slat.position.set(0, 0.44, s * 0.12);
     boxGroup.add(slat);
   }
-  // Black lacquer corner brackets
-  const trim = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.1, 0.98), blackLacquerMat);
-  trim.position.y = 0.4;
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.84), blackLacquerMat);
+  trim.position.y = 0.38;
   boxGroup.add(trim);
   g.add(boxGroup);
 
@@ -951,10 +1024,9 @@ function buildHaidenPavilion(mats: {
   bellRim.position.set(0, suzuY, suzuZ);
   g.add(bellRim);
 
-  // Twisted red & white bell pull rope hanging down toward the saisen-bako
-  const ropeSegs = 14;
+  const ropeSegs = 9;
   for (let i = 0; i < ropeSegs; i++) {
-    const ry = suzuY - 0.25 - i * 0.15;
+    const ry = suzuY - 0.25 - i * 0.14;
     const isRed = i % 2 === 0;
     const strand = new THREE.Mesh(
       new THREE.TorusGeometry(0.065, 0.038, 6, 10),
@@ -965,9 +1037,8 @@ function buildHaidenPavilion(mats: {
     strand.rotation.z = i * 0.6;
     g.add(strand);
   }
-  // Tassel at bottom of rope
-  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 10), vermilionMat);
-  tassel.position.set(0, suzuY - 0.25 - ropeSegs * 0.15 - 0.08, suzuZ + 0.02);
+  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.26, 10), vermilionMat);
+  tassel.position.set(0, suzuY - 0.25 - ropeSegs * 0.14 - 0.08, suzuZ + 0.02);
   g.add(tassel);
 
   // 7. Braided Shimenawa Rope & Zigzag White Paper Shide across front porch
@@ -984,7 +1055,6 @@ function buildHaidenPavilion(mats: {
   shimenawa.castShadow = true;
   g.add(shimenawa);
 
-  // 5 zigzag white paper shide hanging from the shimenawa
   const shideGeo = createShideGeometry();
   const shideUs = [0.22, 0.36, 0.5, 0.64, 0.78];
   for (const u of shideUs) {

@@ -30,7 +30,10 @@ interface LanternNode {
  * Uses a smart 4-light dynamic pool attached to the 4 nearest lanterns to the camera so
  * every lantern casts warm light as you approach while keeping GPU fragment cost very low.
  */
-export function buildStoneLanterns(textures: TextureLibrary): LanternSystem {
+export function buildStoneLanterns(
+  textures: TextureLibrary,
+  extraLightAnchors: THREE.Vector3[] = []
+): LanternSystem {
   const group = new THREE.Group();
   group.name = 'StoneLanterns';
 
@@ -56,6 +59,14 @@ export function buildStoneLanterns(textures: TextureLibrary): LanternSystem {
     style: 'tachi' | 'yukimi';
     lightRange?: number;
   }> = [
+    // South Mountain Village Avenue
+    { x: -4.8, z: 98.0, style: 'tachi', lightRange: 15 },
+    { x: 4.8, z: 98.0, style: 'tachi', lightRange: 15 },
+    { x: -4.8, z: 74.0, style: 'tachi', lightRange: 15 },
+    { x: 4.8, z: 74.0, style: 'tachi', lightRange: 15 },
+    { x: -4.6, z: 54.0, style: 'tachi', lightRange: 14 },
+    { x: 4.6, z: 54.0, style: 'tachi', lightRange: 14 },
+
     // Flanking Grand Entrance Torii
     { x: -4.1, z: 38.4, style: 'tachi', lightRange: 14 },
     { x: 4.1, z: 38.4, style: 'tachi', lightRange: 14 },
@@ -86,18 +97,29 @@ export function buildStoneLanterns(textures: TextureLibrary): LanternSystem {
     { x: -9.6, z: -28.0, yOverride: COURTYARD_Y, style: 'tachi', lightRange: 14 },
     { x: 9.6, z: -28.0, yOverride: COURTYARD_Y, style: 'tachi', lightRange: 14 },
 
-    // Expanded West Bamboo Trail & Waterfall Teahouse
+    // West Bamboo Trail, Waterfall Teahouse, Hot Springs & Zen Hermitage
     { x: -11.5, z: 14.8, style: 'tachi', lightRange: 12 },
     { x: -18.2, z: 15.6, style: 'yukimi', lightRange: 13 },
+    { x: -50.0, z: 17.5, style: 'yukimi', lightRange: 14 },
+    { x: -55.5, z: 2.5, style: 'tachi', lightRange: 14 },
 
-    // Expanded East Inari Fox Sub-Shrine Grove
+    // East Inari Grove, Treasure Hall, Zen Garden & Bell Tower
     { x: 18.8, z: -20.5, style: 'tachi', lightRange: 12 },
     { x: 24.4, z: -20.2, style: 'tachi', lightRange: 13 },
+    { x: 50.5, z: -22.0, style: 'tachi', lightRange: 15 },
+    { x: 52.0, z: -3.5, style: 'tachi', lightRange: 14 },
+    { x: 48.0, z: -42.5, style: 'tachi', lightRange: 14 },
 
-    // Expanded North Summit Terrace (Pagoda, Overlook & Sacred Cedar)
+    // North Summit Terrace (Pagoda, Overlook & Sacred Cedar)
     { x: -5.4, z: -51.5, style: 'tachi', lightRange: 15 },
     { x: 5.4, z: -51.5, style: 'tachi', lightRange: 15 },
     { x: -10.5, z: -50.8, style: 'tachi', lightRange: 15 },
+
+    // Far North Alpine Sky-Staircase & Cloud-Peak Honden
+    { x: -3.2, z: -76.0, style: 'tachi', lightRange: 14 },
+    { x: 3.2, z: -76.0, style: 'tachi', lightRange: 14 },
+    { x: -4.8, z: -96.5, style: 'tachi', lightRange: 16 },
+    { x: 4.8, z: -96.5, style: 'tachi', lightRange: 16 },
   ];
 
   placements.forEach((p, idx) => {
@@ -143,7 +165,13 @@ export function buildStoneLanterns(textures: TextureLibrary): LanternSystem {
     }
   });
 
-  // Pooled dynamic PointLights (4 nearest lanterns to the camera)
+  // Combine outdoor lanterns and warm interior building anchors into the 4-light dynamic pool
+  const poolCandidates: Array<{ pos: THREE.Vector3; phase: number; range: number; isInterior: boolean }> = [
+    ...lanterns.map((l) => ({ pos: l.pos, phase: l.phase, range: l.lightRange, isInterior: false })),
+    ...extraLightAnchors.map((pos, idx) => ({ pos, phase: idx * 1.7, range: 16, isInterior: true })),
+  ];
+
+  // Pooled dynamic PointLights (4 nearest lanterns/interiors to the camera)
   const POOL_SIZE = 4;
   const lightPool: THREE.PointLight[] = [];
   for (let i = 0; i < POOL_SIZE; i++) {
@@ -155,7 +183,7 @@ export function buildStoneLanterns(textures: TextureLibrary): LanternSystem {
 
   const warmLow = new THREE.Color('#ff8c2e');
   const warmHigh = new THREE.Color('#ffe0a3');
-  const rankedIndices = lanterns.map((_, i) => i);
+  const rankedIndices = poolCandidates.map((_, i) => i);
 
   const update = (time: number, intensityMultiplier: number, cameraPos?: THREE.Vector3) => {
     // Update all firebox emissives & glow halos
@@ -176,23 +204,27 @@ export function buildStoneLanterns(textures: TextureLibrary): LanternSystem {
       l.halo.scale.set(s, s, s);
     }
 
-    // Assign the 4 pooled PointLights to the 4 closest lanterns to the camera
+    // Assign the 4 pooled PointLights to the 4 closest lanterns or interior rooms
     if (cameraPos) {
       rankedIndices.sort(
-        (a, b) => lanterns[a].pos.distanceToSquared(cameraPos) - lanterns[b].pos.distanceToSquared(cameraPos)
+        (a, b) =>
+          poolCandidates[a].pos.distanceToSquared(cameraPos) -
+          poolCandidates[b].pos.distanceToSquared(cameraPos)
       );
     }
     for (let i = 0; i < POOL_SIZE; i++) {
-      const l = lanterns[rankedIndices[i]];
+      const c = poolCandidates[rankedIndices[i]];
       const pt = lightPool[i];
-      if (!l) continue;
+      if (!c) continue;
       const flicker =
         0.88 +
-        0.07 * Math.sin(time * 6.3 + l.phase) +
-        0.05 * Math.sin(time * 13.7 + l.phase * 1.9);
-      pt.position.copy(l.pos);
-      pt.distance = l.lightRange;
-      pt.intensity = 3.1 * intensityMultiplier * flicker;
+        0.07 * Math.sin(time * 6.3 + c.phase) +
+        0.05 * Math.sin(time * 13.7 + c.phase * 1.9);
+      pt.position.copy(c.pos);
+      pt.distance = c.range;
+      // Interior rooms stay warmly lit even during Golden Hour / Dawn
+      const mult = c.isInterior ? Math.max(1.25, intensityMultiplier) : intensityMultiplier;
+      pt.intensity = (c.isInterior ? 3.8 : 3.1) * mult * flicker;
     }
   };
 

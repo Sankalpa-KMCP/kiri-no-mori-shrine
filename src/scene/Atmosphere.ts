@@ -311,7 +311,7 @@ export class AtmosphereSystem {
       uTime: { value: 0 },
     };
     const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(290, 32, 20),
+      new THREE.SphereGeometry(460, 32, 20),
       new THREE.ShaderMaterial({
         vertexShader: skyVertexShader,
         fragmentShader: skyFragmentShader,
@@ -324,12 +324,12 @@ export class AtmosphereSystem {
 
     // 3. Directional Sun/Moon Light with High-Resolution Shadows
     this.sunLight = new THREE.DirectionalLight(initial.sunColor, initial.sunIntensity);
-    this.sunLight.position.copy(initial.sunDir).multiplyScalar(75);
+    this.sunLight.position.copy(initial.sunDir).multiplyScalar(115);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 210;
-    const d = 74;
+    this.sunLight.shadow.camera.far = 300;
+    const d = 112;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
