@@ -162,6 +162,22 @@ body,
   text-align: center;
 }
 
+#diagnostics-panel {
+  position: fixed;
+  top: 76px;
+  left: 18px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(10, 13, 18, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+  font: 11px/1.45 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #e6dfd4;
+  pointer-events: none;
+  z-index: 19;
+}
+
 #pointer-hint {
   position: fixed;
   bottom: 18px;

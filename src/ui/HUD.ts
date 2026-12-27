@@ -6,7 +6,8 @@ export interface HUDCallbacks {
   onMode: (mode: CameraMode) => void;
   onQuality: (quality: QualityPreset) => void;
   onBloomToggle: (enabled: boolean) => void;
-  onAOToggle: (enabled: boolean) => void;
+  onAdaptiveToggle: (enabled: boolean) => void;
+  onDiagnosticsToggle: () => boolean;
   onAudioToggle: () => boolean;
   onDoorToggle?: () => void;
 }
@@ -19,19 +20,20 @@ export class HUDController {
   private readonly audioBtn = document.getElementById('btn-audio')!;
   private readonly audioLabel = document.getElementById('audio-label')!;
   private readonly bloomToggle = document.getElementById('toggle-bloom') as HTMLInputElement;
-  private readonly aoToggle = document.getElementById('toggle-ao') as HTMLInputElement;
+  private readonly adaptiveToggle = document.getElementById('toggle-adaptive') as HTMLInputElement;
+  private readonly diagToggle = document.getElementById('toggle-diag') as HTMLInputElement;
 
   private collapsed = false;
+  private readonly onKeyDownHandler: (e: KeyboardEvent) => void;
 
   constructor(private readonly callbacks: HUDCallbacks) {
+    this.onKeyDownHandler = this.handleKeyDown.bind(this);
     this.bindUI();
-    this.bindHotkeys();
+    window.addEventListener('keydown', this.onKeyDownHandler);
   }
 
   private bindUI(): void {
-    // Time-of-Day buttons
-    const todContainer = document.getElementById('tod-controls')!;
-    todContainer.querySelectorAll<HTMLButtonElement>('button[data-tod]').forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('#tod-controls button[data-tod]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tod = btn.dataset.tod as TimeOfDay;
         this.setActiveTimeOfDay(tod);
@@ -39,9 +41,7 @@ export class HUDController {
       });
     });
 
-    // Viewpoint buttons
-    const viewContainer = document.getElementById('viewpoint-controls')!;
-    viewContainer.querySelectorAll<HTMLButtonElement>('button[data-view]').forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('#viewpoint-controls button[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const view = btn.dataset.view as ViewpointId;
         this.setActiveViewpoint(view);
@@ -49,9 +49,7 @@ export class HUDController {
       });
     });
 
-    // Mode buttons
-    const modeContainer = document.getElementById('mode-controls')!;
-    modeContainer.querySelectorAll<HTMLButtonElement>('button[data-mode]').forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('#mode-controls button[data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.mode as CameraMode;
         this.setActiveMode(mode);
@@ -59,9 +57,7 @@ export class HUDController {
       });
     });
 
-    // Quality buttons
-    const qualityContainer = document.getElementById('quality-controls')!;
-    qualityContainer.querySelectorAll<HTMLButtonElement>('button[data-quality]').forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('#quality-controls button[data-quality]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const q = btn.dataset.quality as QualityPreset;
         this.setActiveQuality(q);
@@ -69,66 +65,54 @@ export class HUDController {
       });
     });
 
-    // Post-processing checkboxes
     this.bloomToggle.addEventListener('change', () => {
       this.callbacks.onBloomToggle(this.bloomToggle.checked);
     });
-    this.aoToggle.addEventListener('change', () => {
-      this.callbacks.onAOToggle(this.aoToggle.checked);
+    this.adaptiveToggle.addEventListener('change', () => {
+      this.callbacks.onAdaptiveToggle(this.adaptiveToggle.checked);
+    });
+    this.diagToggle.addEventListener('change', () => {
+      const visible = this.callbacks.onDiagnosticsToggle();
+      this.diagToggle.checked = visible;
     });
 
-    // Audio toggle
     this.audioBtn.addEventListener('click', () => {
-      const enabled = this.callbacks.onAudioToggle();
-      this.setAudioState(enabled);
+      this.setAudioState(this.callbacks.onAudioToggle());
     });
 
-    // Collapse / restore HUD
-    document.getElementById('btn-hud-collapse')!.addEventListener('click', () => {
-      this.setCollapsed(true);
-    });
-    this.restoreEl.addEventListener('click', () => {
-      this.setCollapsed(false);
-    });
+    document.getElementById('btn-hud-collapse')!.addEventListener('click', () => this.setCollapsed(true));
+    this.restoreEl.addEventListener('click', () => this.setCollapsed(false));
   }
 
-  private bindHotkeys(): void {
+  private handleKeyDown(e: KeyboardEvent): void {
+    if (e.repeat) return;
     const viewKeys: Record<string, ViewpointId> = {
-      Digit1: 'village',
-      Digit2: 'entrance',
-      Digit3: 'bridge',
-      Digit4: 'steps',
-      Digit5: 'courtyard',
-      Digit6: 'waterfall',
-      Digit7: 'hermitage',
-      Digit8: 'treasure',
-      Digit9: 'pagoda',
-      Digit0: 'honden',
+      Digit1: 'entrance',
+      Digit2: 'bridge',
+      Digit3: 'steps',
+      Digit4: 'courtyard',
+      Digit5: 'overlook',
     };
-
-    window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
-      const k = e.key.toLowerCase();
-      if (e.code === 'KeyH' || k === 'h') {
-        this.setCollapsed(!this.collapsed);
-      } else if (e.code === 'KeyE' || k === 'e') {
-        this.callbacks.onDoorToggle?.();
-      } else if (e.code === 'KeyF' || k === 'f') {
-        const currentMode = document.querySelector<HTMLButtonElement>(
-          '#mode-controls button.active'
-        )?.dataset.mode as CameraMode;
-        const next: CameraMode = currentMode === 'walk' ? 'fly' : 'walk';
-        this.setActiveMode(next);
-        this.callbacks.onMode(next);
-      } else if (e.code === 'KeyM' || k === 'm') {
-        const enabled = this.callbacks.onAudioToggle();
-        this.setAudioState(enabled);
-      } else if (viewKeys[e.code]) {
-        const v = viewKeys[e.code];
-        this.setActiveViewpoint(v);
-        this.callbacks.onViewpoint(v);
-      }
-    });
+    const k = e.key.toLowerCase();
+    if (e.code === 'KeyH' || k === 'h') {
+      this.setCollapsed(!this.collapsed);
+    } else if (e.code === 'KeyE' || k === 'e') {
+      this.callbacks.onDoorToggle?.();
+    } else if (e.code === 'KeyF' || k === 'f') {
+      const cur = document.querySelector<HTMLButtonElement>('#mode-controls button.active')?.dataset.mode as CameraMode;
+      const next: CameraMode = cur === 'walk' ? 'fly' : 'walk';
+      this.setActiveMode(next);
+      this.callbacks.onMode(next);
+    } else if (e.code === 'KeyM' || k === 'm') {
+      this.setAudioState(this.callbacks.onAudioToggle());
+    } else if (e.code === 'KeyP' || k === 'p') {
+      const visible = this.callbacks.onDiagnosticsToggle();
+      this.diagToggle.checked = visible;
+    } else if (viewKeys[e.code]) {
+      const v = viewKeys[e.code];
+      this.setActiveViewpoint(v);
+      this.callbacks.onViewpoint(v);
+    }
   }
 
   setCollapsed(collapsed: boolean): void {
@@ -176,7 +160,7 @@ export class HUDController {
     this.bloomToggle.checked = checked;
   }
 
-  setAOChecked(checked: boolean): void {
-    this.aoToggle.checked = checked;
+  dispose(): void {
+    window.removeEventListener('keydown', this.onKeyDownHandler);
   }
 }

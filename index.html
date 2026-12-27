@@ -6,6 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
+    <link rel="icon" href="data:," />
     <title>Kiri-no-Mori Shrine — Misty Japanese Mountain Sanctuary</title>
   </head>
   <body>
@@ -17,7 +18,7 @@
         <div class="loading-inner">
           <div class="loading-jp">霧の森神社</div>
           <div class="loading-title">Kiri-no-Mori Shrine</div>
-          <div class="loading-sub">Sculpting mountain terrain &amp; procedural shaders…</div>
+          <div class="loading-sub">Sculpting mountain terrain &amp; PlayCanvas PBR…</div>
           <div class="loading-bar-track">
             <div class="loading-bar-fill" id="loading-bar-fill"></div>
           </div>
@@ -35,6 +36,9 @@
           <span class="loc-compass" id="loc-compass">N</span>
         </div>
       </div>
+
+      <!-- Live Performance & GPU Resource Diagnostics (toggle with P) -->
+      <div id="diagnostics-panel" class="hidden" aria-live="polite"></div>
 
       <!-- Pointer lock click prompt -->
       <div id="pointer-hint" class="hidden">
@@ -69,19 +73,13 @@
         </section>
 
         <section class="hud-section">
-          <div class="section-label">Sanctuary Locations (11)</div>
+          <div class="section-label">Sanctuary Viewpoints</div>
           <div class="viewpoint-grid" id="viewpoint-controls">
-            <button data-view="village"><span>1</span>Shrine Village</button>
-            <button data-view="entrance" class="active"><span>2</span>Entrance Torii</button>
-            <button data-view="bridge"><span>3</span>Koi Bridge</button>
-            <button data-view="steps"><span>4</span>Shrine Steps</button>
-            <button data-view="courtyard"><span>5</span>Haiden Hall</button>
-            <button data-view="waterfall"><span>6</span>Waterfall</button>
-            <button data-view="hermitage"><span>7</span>Zen Hermitage</button>
-            <button data-view="treasure"><span>8</span>Treasure Hall</button>
-            <button data-view="pagoda"><span>9</span>Summit Pagoda</button>
-            <button data-view="honden"><span>0</span>Cloud Honden</button>
-            <button data-view="overlook"><span>★</span>Grand Overlook</button>
+            <button data-view="entrance" class="active"><span>1</span>Entrance Torii</button>
+            <button data-view="bridge"><span>2</span>Koi Bridge</button>
+            <button data-view="steps"><span>3</span>Shrine Steps</button>
+            <button data-view="courtyard"><span>4</span>Haiden Hall</button>
+            <button data-view="overlook"><span>5</span>Grand Overlook</button>
           </div>
         </section>
 
@@ -104,15 +102,19 @@
         </section>
 
         <section class="hud-section">
-          <div class="section-label">Post-Processing</div>
+          <div class="section-label">Graphics &amp; Diagnostics</div>
           <div class="toggle-row">
             <label class="toggle-chip">
               <input type="checkbox" id="toggle-bloom" checked />
               <span>Bloom</span>
             </label>
             <label class="toggle-chip">
-              <input type="checkbox" id="toggle-ao" checked />
-              <span>Ambient Occlusion</span>
+              <input type="checkbox" id="toggle-adaptive" checked />
+              <span>Adaptive</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-diag" />
+              <span>Stats (P)</span>
             </label>
           </div>
         </section>
@@ -122,14 +124,15 @@
             <span><kbd>WASD</kbd> Move</span>
             <span><kbd>E</kbd> Door</span>
             <span><kbd>F</kbd> Fly</span>
-            <span><kbd>1–0</kbd> Map</span>
+            <span><kbd>1–5</kbd> Views</span>
+            <span><kbd>P</kbd> Stats</span>
             <span><kbd>H</kbd> HUD</span>
             <span><kbd>M</kbd> Audio</span>
           </div>
         </footer>
       </aside>
 
-      <!-- Interactive sliding door prompt (appears near any enterable building) -->
+      <!-- Interactive sliding door prompt -->
       <button id="door-prompt" class="hidden" aria-label="Toggle Sliding Door">
         <span id="door-prompt-label">Sliding Door</span> · <kbd>E</kbd> / Tap
       </button>
@@ -139,7 +142,7 @@
         <span>霧の森</span> · Controls
       </button>
 
-      <!-- Mobile floating analog virtual joystick (left quadrant touch zone) -->
+      <!-- Mobile floating analog virtual joystick -->
       <div id="joystick-zone" aria-label="Movement Joystick">
         <div id="joystick-base">
           <div class="joystick-ring"></div>
@@ -153,7 +156,7 @@
         </div>
       </div>
 
-      <!-- Mobile quick flight / altitude buttons (bottom-right) -->
+      <!-- Mobile quick flight / altitude buttons -->
       <div id="mobile-actions" aria-label="Quick Actions">
         <div id="mobile-fly-alt" class="hidden">
           <button id="btn-fly-up" aria-label="Ascend">▲</button>
