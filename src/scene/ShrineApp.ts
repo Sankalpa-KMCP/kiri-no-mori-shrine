@@ -1,4 +1,5 @@
-import { CameraMode, GraphicsApi, QualityPreset, TimeOfDay, ViewpointId } from '../types';
+import * as pc from 'playcanvas';
+import { CameraMode, GraphicsApi, QualityPreset, TimeOfDay, ViewpointId, WorldAreaKm2 } from '../types';
 import { GraphicsEngine } from '../graphics/GraphicsEngine';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
 import { DiagnosticsTracker } from '../graphics/Diagnostics';
@@ -6,7 +7,7 @@ import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
 import { AtmosphereSystem } from './Atmosphere';
 import { clearWalkableZones } from '../world/TerrainMath';
 import { SpatialHashGrid } from '../world/SpatialHash';
-import { DEFAULT_64KM2_STREAMING_CONFIG, WorldStreamingPlanner } from '../world/StreamingPlanner';
+import { WorldStreamingEngine } from '../world/WorldStreamingEngine';
 import { buildCoreTerrain } from '../world/TerrainBuilder';
 import { buildShrineArchitecture } from '../world/ShrineArchitecture';
 import { buildPondAndKoi } from '../world/PondAndKoi';
@@ -28,7 +29,9 @@ export class ShrineApp {
   private readonly registry: ResourceRegistry;
   private readonly diagnostics: DiagnosticsTracker;
   private readonly spatialHash: SpatialHashGrid;
-  private readonly streamingPlanner: WorldStreamingPlanner;
+  private readonly worldRoot: pc.Entity;
+  private readonly coreWorldRoot: pc.Entity;
+  private readonly streamingEngine: WorldStreamingEngine;
   private readonly atmosphere: AtmosphereSystem;
   private readonly arch: ReturnType<typeof buildShrineArchitecture>;
   private readonly pond: ReturnType<typeof buildPondAndKoi>;
@@ -63,39 +66,70 @@ export class ShrineApp {
     this.registry = new ResourceRegistry();
     this.diagnostics = new DiagnosticsTracker();
     this.spatialHash = new SpatialHashGrid(16);
-    this.streamingPlanner = new WorldStreamingPlanner(DEFAULT_64KM2_STREAMING_CONFIG);
     this.appContainer = document.getElementById('app') ?? document.body;
+
+    // World root shifted by (-originX, 0, -originZ) on floating-origin rebasing
+    this.worldRoot = new pc.Entity('WorldRoot');
+    graphics.app.root.addChild(this.worldRoot);
+    this.coreWorldRoot = new pc.Entity('CoreSanctuaryRoot');
+    this.worldRoot.addChild(this.coreWorldRoot);
 
     clearWalkableZones();
     onProgress?.(25);
 
     // 1. Procedural PBR Textures
     const textures = new ProceduralTextureLibrary(graphics.device, this.registry, isMobile);
-    onProgress?.(45);
+    onProgress?.(40);
 
-    // 2. Sculpted Core Mountain Terrain & Distant Alpine Ridges
+    // Snapshot existing root children (Camera + WorldRoot) before building core sanctuary
+    const preCoreChildren = new Set(graphics.app.root.children);
+
+    // 2. Sculpted Core Mountain Terrain (exact 256m = 2×2 128m chunk footprint)
     buildCoreTerrain(graphics.app, textures, this.registry);
-    onProgress?.(58);
+    onProgress?.(52);
 
     // 3. Core Shrine Landmarks (Grand Torii, 14 Senbon Torii, Stairs, Bridge, Enterable Haiden)
     this.arch = buildShrineArchitecture(graphics.app, textures, this.registry, this.spatialHash);
-    onProgress?.(72);
+    onProgress?.(65);
 
     // 4. Stone Lanterns + 4-Light Dynamic Pool
     this.lanterns = buildStoneLanterns(graphics.app, textures, this.registry, this.spatialHash);
 
     // 5. Tranquil Koi Pond, Lily Pads & Swimming Koi
     this.pond = buildPondAndKoi(graphics.app, textures, this.registry);
-    onProgress?.(82);
+    onProgress?.(74);
 
     // 6. Alpha-Cutout Maples, Cedars, Bamboo Groves, Grass & Drifting Leaves
     this.vegetation = buildVegetation(graphics.app, textures, this.registry, this.spatialHash, isMobile);
-    onProgress?.(92);
 
-    // 7. Visual-Parity Atmosphere (Sky Dome, Fog, God Rays, Dawn/Golden/Twilight)
+    // Reparent all core sanctuary entities under CoreSanctuaryRoot for atomic origin rebasing
+    const addedCore = [...graphics.app.root.children].filter((c) => !preCoreChildren.has(c));
+    for (const child of addedCore) {
+      child.reparent(this.coreWorldRoot);
+    }
+
+    // Batch static shrine & lantern primitives to cut draw calls dramatically
+    this.batchStaticShrineMeshes(graphics.app, this.coreWorldRoot);
+    onProgress?.(82);
+
+    // 7. Massive World Streaming Engine (4 / 16 / 64 km², fixed GPU pool, Web Worker, LOD, horizon)
+    const params = new URLSearchParams(window.location.search);
+    const rawWorld = Number(params.get('world'));
+    const worldAreaKm2: WorldAreaKm2 = rawWorld === 4 || rawWorld === 16 || rawWorld === 64 ? rawWorld : 64;
+    this.streamingEngine = new WorldStreamingEngine(
+      graphics.app,
+      this.worldRoot,
+      textures,
+      this.registry,
+      this.spatialHash,
+      worldAreaKm2
+    );
+    onProgress?.(90);
+
+    // 8. Visual-Parity Atmosphere (Sky Dome, Fog, God Rays, Dawn/Golden/Twilight)
     this.atmosphere = new AtmosphereSystem(graphics.app, graphics.cameraEntity, this.registry);
 
-    // 8. Audio & First-Person / Free-Fly Controls
+    // 9. Audio & First-Person / Free-Fly Controls
     this.audio = new AmbientAudio();
     this.player = new PlayerController(graphics.cameraEntity, canvas, this.spatialHash, {
       onModeChange: (mode) => {
@@ -105,11 +139,12 @@ export class ShrineApp {
       onPointerLockChange: (locked) => this.hud?.setPointerLocked(locked),
       onFootstep: (surface) => this.audio.playFootstep(surface),
     });
+    this.player.setWorldHalfBounds(this.streamingEngine.getPlanner().halfMeters);
 
     canvas.addEventListener('dblclick', this.onCanvasDblClick);
     canvas.addEventListener('webglcontextlost', this.onContextLost);
 
-    // 9. Collapsible HUD & Mobile Controls
+    // 10. Collapsible HUD & Mobile Controls
     this.hud = new HUDController({
       onTimeOfDay: (tod) => this.atmosphere.setTimeOfDay(tod, false),
       onViewpoint: (view) => this.player.glideToViewpoint(view),
@@ -126,8 +161,7 @@ export class ShrineApp {
     this.doorPromptEl?.addEventListener('click', this.onDoorPromptClick);
     this.initMobileControls();
 
-    // Optional URL query params (?view=...&tod=...&hud=0&diag=1&adaptive=0)
-    const params = new URLSearchParams(window.location.search);
+    // Optional URL query params (?view=...&tod=...&hud=0&diag=1&adaptive=0&world=4|16|64)
     const paramTod = params.get('tod') as TimeOfDay | null;
     if (paramTod === 'dawn' || paramTod === 'golden' || paramTod === 'twilight') {
       this.atmosphere.setTimeOfDay(paramTod, true);
@@ -174,28 +208,104 @@ export class ShrineApp {
         this.hud.setActiveQuality(q);
       },
       setDiagnosticsVisible: (v: boolean) => this.diagnostics.setVisible(v),
+      setAdaptiveEnabled: (v: boolean) => this.graphics.setAdaptiveEnabled(v),
       toggleDoor: () => this.arch.door.toggle(() => this.audio.playDoorSlide()),
+      setWorldAreaKm2: (area: WorldAreaKm2) => {
+        this.streamingEngine.setWorldAreaKm2(area);
+        this.player.setWorldHalfBounds(this.streamingEngine.getPlanner().halfMeters);
+        this.player.setOriginOffset(0, 0);
+      },
+      teleportWorld: (wx: number, wz: number, wy?: number) => {
+        this.player.teleportWorld(wx, wz, wy);
+        const pos = this.player.getPosition();
+        this.streamingEngine.update(pos.x, pos.z, 0, 0);
+        const origin = this.streamingEngine.getOrigin();
+        this.player.setOriginOffset(origin.x, origin.z);
+      },
       getCameraPos: () => {
         const p = this.player.getPosition();
         return [p.x, p.y, p.z];
       },
+      getLocalCameraPos: () => {
+        const p = this.player.getLocalPosition();
+        return [p.x, p.y, p.z];
+      },
+      getOrigin: () => this.streamingEngine.getOrigin(),
+      getWorldBounds: () => this.streamingEngine.getPlanner().getBounds(),
+      getStreamingStats: () => this.streamingEngine.getStats(),
       getDiagnostics: () =>
         this.diagnostics.getSnapshot(
           this.graphics.app,
           this.graphics.actualBackend,
           this.graphics.adaptive.getScale(),
           this.spatialHash.totalColliders,
-          this.registry
+          this.registry,
+          this.streamingEngine.getStats()
         ),
-      getStreamingSpec: () => ({
-        areaKm2: this.streamingPlanner.config.worldAreaKm2,
-        sideMeters: this.streamingPlanner.sideMeters,
-        totalCells: this.streamingPlanner.totalCells,
-      }),
+      getStreamingSpec: () => {
+        const p = this.streamingEngine.getPlanner();
+        return {
+          areaKm2: p.config.worldAreaKm2,
+          sideMeters: p.sideMeters,
+          totalCells: p.totalCells,
+          bounds: p.getBounds(),
+        };
+      },
     };
+
+    // Prime initial streaming cells around starting position
+    const initPos = this.player.getPosition();
+    this.streamingEngine.update(initPos.x, initPos.z, 0, 0);
 
     onProgress?.(100);
     this.animate();
+  }
+
+  /**
+   * Batches static non-instanced shrine architecture & lantern primitives via
+   * PlayCanvas's BatchManager and reparents generated batch nodes under CoreSanctuaryRoot
+   * so they move atomically during floating-origin rebasing.
+   */
+  private batchStaticShrineMeshes(app: pc.Application, coreRoot: pc.Entity): void {
+    const batcher = app.batcher;
+    if (!batcher) return;
+
+    const group = batcher.addGroup('StaticShrine', false, 160);
+    const skipPrefixes = ['Koi_', 'DriftingMapleLeaves', 'PondWater', 'CoreTerrain', 'CourtyardGravel'];
+
+    const visit = (node: pc.GraphNode, insideDynamic: boolean) => {
+      const name = node.name || '';
+      const isDynamic =
+        insideDynamic ||
+        name.includes('Door') ||
+        skipPrefixes.some((p) => name.startsWith(p));
+
+      if (!isDynamic && node instanceof pc.Entity && node.render) {
+        const rc = node.render;
+        const mis = rc.meshInstances ?? [];
+        const hasInstancing = mis.some((mi) => Boolean(mi.instancingData));
+        if (!hasInstancing && mis.length > 0) {
+          rc.batchGroupId = group.id;
+        }
+      }
+      for (const child of node.children) {
+        visit(child, isDynamic);
+      }
+    };
+
+    visit(coreRoot, false);
+    batcher.generate([group.id]);
+
+    // Reparent generated static batch entities under coreRoot so floating-origin shifts them cleanly
+    const batchList = (batcher as unknown as { _batchList?: Array<{ meshInstance?: pc.MeshInstance }> })._batchList;
+    if (batchList) {
+      for (const b of batchList) {
+        const node = b.meshInstance?.node;
+        if (node && node.parent === app.root) {
+          node.reparent(coreRoot);
+        }
+      }
+    }
   }
 
   static async create(
@@ -362,8 +472,17 @@ export class ShrineApp {
 
     this.player.update(dt);
     const camPos = this.player.getPosition();
+    const camVel = this.player.getVelocity();
 
-    this.atmosphere.update(dt, camPos);
+    // Advance 128 m chunk streaming, predictive worker dispatch, and floating-origin rebasing
+    const originShifted = this.streamingEngine.update(camPos.x, camPos.z, camVel.x, camVel.z);
+    if (originShifted) {
+      const origin = this.streamingEngine.getOrigin();
+      this.player.setOriginOffset(origin.x, origin.z);
+    }
+
+    const localCamPos = this.player.getLocalPosition();
+    this.atmosphere.update(dt, localCamPos);
     const atmoState = this.atmosphere.getCurrentState();
     this.graphics.setBloomStrength(atmoState.bloomIntensity);
 
@@ -386,7 +505,8 @@ export class ShrineApp {
       this.graphics.actualBackend,
       this.graphics.adaptive.getScale(),
       this.spatialHash.totalColliders,
-      this.registry
+      this.registry,
+      this.streamingEngine.getStats()
     );
 
     this.rafId = requestAnimationFrame(this.animate);
@@ -403,6 +523,7 @@ export class ShrineApp {
     canvas.removeEventListener('dblclick', this.onCanvasDblClick);
     canvas.removeEventListener('webglcontextlost', this.onContextLost);
 
+    this.streamingEngine.dispose();
     this.mobileJoystick?.dispose();
     this.player.dispose();
     this.hud.dispose();

@@ -18,7 +18,7 @@ export const DEFAULT_ADAPTIVE_CONFIG: AdaptiveQualityConfig = {
   stepUp: 0.05,
   targetFrameMs: 16.67,
   highWaterMs: 21.5, // < ~46 FPS triggers smooth downscale
-  lowWaterMs: 15.2,  // > ~60 FPS headroom allows gradual upscale
+  lowWaterMs: 17.5,  // Sustained ~60 FPS on 60 Hz VSync allows gradual upscale back to 1.0x
   cooldownSec: 1.5,
 };
 
@@ -62,6 +62,8 @@ export class AdaptiveQualityGovernor {
    * or null if no change is needed.
    */
   update(frameMs: number): number | null {
+    // Ignore tab-backgrounding / window-occlusion resume spikes (> 120 ms)
+    if (frameMs > 120) return null;
     const dtSec = clamp(frameMs * 0.001, 0, 0.1);
     const clampedMs = clamp(frameMs, 4, 120);
     this.emaFrameMs = this.emaFrameMs * 0.92 + clampedMs * 0.08;

@@ -207,8 +207,8 @@ export function buildPondAndKoi(
         const z = k.cz + Math.sin(a) * k.rz;
         const nx = k.cx + Math.cos(a + 0.06) * k.rx;
         const nz = k.cz + Math.sin(a + 0.06) * k.rz;
-        k.ent.setPosition(x, k.depth + Math.sin(time * 1.8 + k.phase) * 0.02, z);
-        k.ent.setEulerAngles(0, (Math.atan2(nx - x, nz - z) * 180) / Math.PI, 0);
+        k.ent.setLocalPosition(x, k.depth + Math.sin(time * 1.8 + k.phase) * 0.02, z);
+        k.ent.setLocalEulerAngles(0, (Math.atan2(nx - x, nz - z) * 180) / Math.PI, 0);
         k.tail.setLocalEulerAngles(90, Math.sin(time * 7.5 + k.phase) * 24, 0);
       }
     },

@@ -81,6 +81,9 @@ export class PlayerController {
 
   private readonly pos: Vec3Like = { x: 0, y: 3, z: 45 };
   private readonly vel: Vec3Like = { x: 0, y: 0, z: 0 };
+  private originX = 0;
+  private originZ = 0;
+  private worldHalfBounds = 3992;
   private readonly eyeHeight = 1.72;
   private readonly playerRadius = 0.45;
   private currentFootY = 0;
@@ -109,6 +112,39 @@ export class PlayerController {
 
   getPosition(): Vec3Like {
     return this.pos;
+  }
+
+  getVelocity(): Vec3Like {
+    return this.vel;
+  }
+
+  getLocalPosition(): Vec3Like {
+    return { x: this.pos.x - this.originX, y: this.pos.y, z: this.pos.z - this.originZ };
+  }
+
+  setOriginOffset(ox: number, oz: number): void {
+    if (this.originX === ox && this.originZ === oz) return;
+    this.originX = ox;
+    this.originZ = oz;
+    this.applyTransform();
+  }
+
+  setWorldHalfBounds(halfMeters: number): void {
+    this.worldHalfBounds = Math.max(64, halfMeters - 8);
+  }
+
+  teleportWorld(wx: number, wz: number, wy?: number): void {
+    this.transitionActive = false;
+    const lim = this.worldHalfBounds;
+    this.pos.x = clamp(wx, -lim, lim);
+    this.pos.z = clamp(wz, -lim, lim);
+    const groundY = getWalkHeight(this.pos.x, this.pos.z);
+    this.currentFootY = groundY;
+    this.pos.y = wy !== undefined ? Math.max(groundY + 0.6, wy) : groundY + this.eyeHeight;
+    this.vel.x = 0;
+    this.vel.y = 0;
+    this.vel.z = 0;
+    this.applyTransform();
   }
 
   getYaw(): number {
@@ -210,7 +246,7 @@ export class PlayerController {
   }
 
   private applyTransform(): void {
-    this.cameraEntity.setPosition(this.pos.x, this.pos.y, this.pos.z);
+    this.cameraEntity.setPosition(this.pos.x - this.originX, this.pos.y, this.pos.z - this.originZ);
     this.cameraEntity.setEulerAngles((this.pitch * 180) / Math.PI, (this.yaw * 180) / Math.PI, 0);
   }
 
@@ -355,7 +391,7 @@ export class PlayerController {
     const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualSprint;
 
     if (this.mode === 'fly') {
-      const spd = sprint ? 18.0 : 9.0;
+      const spd = sprint ? 32.0 : 12.0;
       const fx = -Math.sin(this.yaw) * Math.cos(this.pitch);
       const fy = Math.sin(this.pitch);
       const fz = -Math.cos(this.yaw) * Math.cos(this.pitch);
@@ -369,10 +405,10 @@ export class PlayerController {
       this.vel.y += (my * spd - this.vel.y) * k;
       this.vel.z += (mz * spd - this.vel.z) * k;
 
-      this.pos.x = clamp(this.pos.x + this.vel.x * cDt, -110, 110);
-      this.pos.z = clamp(this.pos.z + this.vel.z * cDt, -110, 110);
+      this.pos.x = clamp(this.pos.x + this.vel.x * cDt, -this.worldHalfBounds, this.worldHalfBounds);
+      this.pos.z = clamp(this.pos.z + this.vel.z * cDt, -this.worldHalfBounds, this.worldHalfBounds);
       const minY = Math.max(getWalkHeight(this.pos.x, this.pos.z), WATER_LEVEL) + 0.6;
-      this.pos.y = clamp(this.pos.y + this.vel.y * cDt, minY, 80);
+      this.pos.y = clamp(this.pos.y + this.vel.y * cDt, minY, 140);
       this.applyTransform();
       return;
     }
@@ -395,8 +431,8 @@ export class PlayerController {
     this.vel.x += (wx - this.vel.x) * k;
     this.vel.z += (wz - this.vel.z) * k;
 
-    let nx = clamp(this.pos.x + this.vel.x * cDt, -100, 100);
-    let nz = clamp(this.pos.z + this.vel.z * cDt, -100, 100);
+    let nx = clamp(this.pos.x + this.vel.x * cDt, -this.worldHalfBounds, this.worldHalfBounds);
+    let nz = clamp(this.pos.z + this.vel.z * cDt, -this.worldHalfBounds, this.worldHalfBounds);
 
     const onBridge =
       nz >= BRIDGE_Z_NORTH - 0.6 &&

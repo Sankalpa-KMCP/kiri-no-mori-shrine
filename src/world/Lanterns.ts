@@ -146,7 +146,7 @@ export function buildStoneLanterns(
           0.88 +
           0.07 * Math.sin(time * 6.3 + anchor.phase) +
           0.05 * Math.sin(time * 13.7 + anchor.phase * 1.9);
-        pt.setPosition(anchor.pos.x, anchor.pos.y, anchor.pos.z);
+        pt.setLocalPosition(anchor.pos.x, anchor.pos.y, anchor.pos.z);
         pt.light.range = anchor.range;
         pt.light.intensity = 2.9 * intensityMultiplier * flicker;
       }
