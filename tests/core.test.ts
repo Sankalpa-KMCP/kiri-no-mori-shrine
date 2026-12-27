@@ -51,6 +51,12 @@ import {
 import { getBridgeCrossings } from '../src/world/RoadAndRiverNetwork';
 import { resolveRegionalWeather } from '../src/scene/WeatherSystem';
 import { ExplorationTracker } from '../src/world/ExplorationTracker';
+import {
+  ALL_WILDLIFE_SPECIES,
+  evaluateGroundBehavior,
+  pickGroundSpeciesForHabitat,
+  resolveActiveInsectMode,
+} from '../src/world/WildlifeRules';
 import { clearGameState, loadGameState, saveGameState } from '../src/utils/SaveSystem';
 import { AdaptiveQualityGovernor } from '../src/graphics/AdaptiveQuality';
 
@@ -379,6 +385,20 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
 
     expect(clearGameState(mockStorage)).toBe(true);
     expect(loadGameState(mockStorage)).toBeNull();
+  });
+
+  it('models habitat-based wildlife selection, player fleeing, storm sheltering, and butterfly/firefly cycles', () => {
+    expect(ALL_WILDLIFE_SPECIES.length).toBe(8);
+    // Hakurei Alpine Peaks spawns macaques & hares
+    expect(['macaque', 'rabbit']).toContain(pickGroundSpeciesForHabitat('hakurei_peaks', 'winter', 1));
+    // Close player triggers fleeing; storm triggers sheltering
+    expect(evaluateGroundBehavior('deer', 4.0, 'clear', 12.0, 0.5)).toBe('fleeing');
+    expect(evaluateGroundBehavior('deer', 30.0, 'storm', 12.0, 0.5)).toBe('sheltering');
+    // Daytime spring -> butterflies; twilight spring -> fireflies; storm/winter -> none
+    expect(resolveActiveInsectMode('spring', 'clear', 13.0)).toBe('butterfly');
+    expect(resolveActiveInsectMode('summer', 'clear', 20.5)).toBe('firefly');
+    expect(resolveActiveInsectMode('summer', 'storm', 20.5)).toBe('none');
+    expect(resolveActiveInsectMode('winter', 'clear', 13.0)).toBe('none');
   });
 });
 

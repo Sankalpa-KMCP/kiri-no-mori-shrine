@@ -13,6 +13,7 @@ export interface SaveDataV1 {
   playerPos: [number, number, number];
   playerYaw: number;
   discoveredIds: string[];
+  observedWildlife?: string[];
   customMarkers: CustomMapMarker[];
   settings: {
     season: SeasonType;
@@ -60,6 +61,9 @@ export function loadGameState(storage: Pick<Storage, 'getItem'> | null = getSafe
       ],
       playerYaw: Number(parsed.playerYaw) || 0,
       discoveredIds: Array.isArray(parsed.discoveredIds) ? parsed.discoveredIds.filter((s) => typeof s === 'string') : [],
+      observedWildlife: Array.isArray(parsed.observedWildlife)
+        ? parsed.observedWildlife.filter((s) => typeof s === 'string')
+        : [],
       customMarkers: Array.isArray(parsed.customMarkers)
         ? parsed.customMarkers.filter(
             (m): m is CustomMapMarker =>
