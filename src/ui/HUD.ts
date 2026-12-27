@@ -1,7 +1,11 @@
-import { CameraMode, QualityPreset, TimeOfDay, ViewpointId } from '../types';
+import { CameraMode, QualityPreset, SeasonType, TimeOfDay, ViewpointId, WeatherType } from '../types';
 
 export interface HUDCallbacks {
   onTimeOfDay: (tod: TimeOfDay) => void;
+  onSeason?: (season: SeasonType) => void;
+  onWeather?: (weather: WeatherType) => void;
+  onDayCycleToggle?: (enabled: boolean) => void;
+  onTimeHoursChange?: (hours: number) => void;
   onViewpoint: (view: ViewpointId) => void;
   onMode: (mode: CameraMode) => void;
   onQuality: (quality: QualityPreset) => void;
@@ -23,6 +27,9 @@ export class HUDController {
   private readonly bloomToggle = document.getElementById('toggle-bloom') as HTMLInputElement;
   private readonly adaptiveToggle = document.getElementById('toggle-adaptive') as HTMLInputElement;
   private readonly diagToggle = document.getElementById('toggle-diag') as HTMLInputElement;
+  private readonly dayCycleToggle = document.getElementById('toggle-day-cycle') as HTMLInputElement | null;
+  private readonly timeSlider = document.getElementById('time-slider') as HTMLInputElement | null;
+  private readonly timeLabel = document.getElementById('time-label');
 
   private collapsed = false;
   private readonly onKeyDownHandler: (e: KeyboardEvent) => void;
@@ -81,6 +88,32 @@ export class HUDController {
       this.setAudioState(this.callbacks.onAudioToggle());
     });
 
+    document.querySelectorAll<HTMLButtonElement>('#season-controls button[data-season]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = btn.dataset.season as SeasonType;
+        this.setActiveSeason(s);
+        this.callbacks.onSeason?.(s);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('#weather-controls button[data-weather]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const w = btn.dataset.weather as WeatherType;
+        this.setActiveWeather(w);
+        this.callbacks.onWeather?.(w);
+      });
+    });
+
+    this.dayCycleToggle?.addEventListener('change', () => {
+      this.callbacks.onDayCycleToggle?.(Boolean(this.dayCycleToggle?.checked));
+    });
+
+    this.timeSlider?.addEventListener('input', () => {
+      const h = Number(this.timeSlider?.value ?? 17.25);
+      this.updateTimeDisplay(h);
+      this.callbacks.onTimeHoursChange?.(h);
+    });
+
     document.getElementById('btn-hud-collapse')!.addEventListener('click', () => this.setCollapsed(true));
     document.getElementById('btn-open-map')?.addEventListener('click', () => this.callbacks.onMapToggle?.());
     this.restoreEl.addEventListener('click', () => this.setCollapsed(false));
@@ -135,6 +168,29 @@ export class HUDController {
     document
       .querySelectorAll<HTMLButtonElement>('#tod-controls button')
       .forEach((b) => b.classList.toggle('active', b.dataset.tod === tod));
+  }
+
+  setActiveSeason(season: SeasonType): void {
+    document
+      .querySelectorAll<HTMLButtonElement>('#season-controls button')
+      .forEach((b) => b.classList.toggle('active', b.dataset.season === season));
+  }
+
+  setActiveWeather(weather: WeatherType): void {
+    document
+      .querySelectorAll<HTMLButtonElement>('#weather-controls button')
+      .forEach((b) => b.classList.toggle('active', b.dataset.weather === weather));
+  }
+
+  updateTimeDisplay(hours: number): void {
+    const h = Math.floor(((hours % 24) + 24) % 24);
+    const m = Math.floor((hours - Math.floor(hours)) * 60);
+    if (this.timeLabel) {
+      this.timeLabel.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+    if (this.timeSlider && document.activeElement !== this.timeSlider) {
+      this.timeSlider.value = String(Number(hours.toFixed(2)));
+    }
   }
 
   setActiveViewpoint(view: ViewpointId): void {

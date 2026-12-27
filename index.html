@@ -102,6 +102,32 @@
         </section>
 
         <section class="hud-section">
+          <div class="section-label">Season &amp; Weather</div>
+          <div class="segmented compact" id="season-controls" style="margin-bottom:6px;">
+            <button data-season="spring">Spring</button>
+            <button data-season="summer">Summer</button>
+            <button data-season="autumn" class="active">Autumn</button>
+            <button data-season="winter">Winter</button>
+          </div>
+          <div class="segmented compact" id="weather-controls" style="margin-bottom:6px;">
+            <button data-weather="auto" class="active">Auto</button>
+            <button data-weather="clear">Clear</button>
+            <button data-weather="mist">Mist</button>
+            <button data-weather="rain">Rain</button>
+            <button data-weather="storm">Storm</button>
+            <button data-weather="snow">Snow</button>
+          </div>
+          <div class="toggle-row" style="align-items:center;">
+            <label class="toggle-chip" style="flex:0 0 auto;">
+              <input type="checkbox" id="toggle-day-cycle" />
+              <span>24h Cycle</span>
+            </label>
+            <input type="range" id="time-slider" min="0" max="24" step="0.25" value="17.25" style="flex:1;accent-color:#e0b36a;" aria-label="Time of Day" />
+            <span id="time-label" style="font-size:0.68rem;min-width:34px;text-align:right;">17:15</span>
+          </div>
+        </section>
+
+        <section class="hud-section">
           <div class="section-label">Graphics &amp; Diagnostics</div>
           <div class="toggle-row">
             <label class="toggle-chip">

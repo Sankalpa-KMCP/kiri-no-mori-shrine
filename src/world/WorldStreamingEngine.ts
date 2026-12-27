@@ -1,5 +1,5 @@
 import * as pc from 'playcanvas';
-import { StreamingStatsSnapshot, WorldAreaKm2, WorldCellSpec } from '../types';
+import { SeasonType, StreamingStatsSnapshot, WorldAreaKm2, WorldCellSpec } from '../types';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
 import { applyVertexWind } from '../graphics/WindMaterial';
 import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
@@ -182,7 +182,12 @@ export class WorldStreamingEngine {
   private readonly districtManager: StreamedDistrictManager;
   private readonly outerWaterMat: pc.StandardMaterial;
   private readonly outerWaterfallMat: pc.StandardMaterial;
+  private readonly terrainMat: pc.StandardMaterial;
+  private readonly cedarCanopyMat: pc.StandardMaterial;
   private readonly mapleLeafMat: pc.StandardMaterial;
+  private lastEnvSeason: SeasonType | null = null;
+  private lastEnvWet = -1;
+  private lastEnvSnow = -1;
 
   private readonly pool: ChunkSlot[] = [];
   private readonly activeSlots = new Map<string, ChunkSlot>();
@@ -232,6 +237,7 @@ export class WorldStreamingEngine {
     terrainMat.diffuseMapTiling = new pc.Vec2(1, 1);
     terrainMat.gloss = 0.08;
     terrainMat.update();
+    this.terrainMat = terrainMat;
 
     const cedarBarkMat = registry.trackMaterial(new pc.StandardMaterial());
     cedarBarkMat.diffuseMap = textures.cedarBark.map;
@@ -242,6 +248,7 @@ export class WorldStreamingEngine {
     cedarCanopyMat.diffuse = new pc.Color(0.24, 0.34, 0.25);
     cedarCanopyMat.gloss = 0.14;
     applyVertexWind(cedarCanopyMat, this.device, 0.22);
+    this.cedarCanopyMat = cedarCanopyMat;
 
     const mapleBarkMat = registry.trackMaterial(new pc.StandardMaterial());
     mapleBarkMat.diffuse = new pc.Color(0.26, 0.18, 0.14);
@@ -525,15 +532,58 @@ export class WorldStreamingEngine {
     return this.districtManager.getActiveBridgeCount();
   }
 
+  applyEnvironment(season: SeasonType, wetness: number, snowAcc: number, rainIntensity: number): void {
+    const changed =
+      season !== this.lastEnvSeason ||
+      Math.abs(wetness - this.lastEnvWet) > 0.04 ||
+      Math.abs(snowAcc - this.lastEnvSnow) > 0.04;
+    if (!changed) return;
+    this.lastEnvSeason = season;
+    this.lastEnvWet = wetness;
+    this.lastEnvSnow = snowAcc;
+
+    // Wet surface glossiness & winter snow accumulation tint on streamed terrain
+    this.terrainMat.gloss = 0.08 + wetness * 0.72 + snowAcc * 0.14;
+    this.terrainMat.diffuse.set(
+      1.0 + snowAcc * 0.65,
+      1.0 + snowAcc * 0.68,
+      1.0 + snowAcc * 0.76
+    );
+    this.terrainMat.emissive.set(snowAcc * 0.26, snowAcc * 0.28, snowAcc * 0.32);
+    this.terrainMat.update();
+
+    // Seasonal streamed foliage palettes
+    if (season === 'spring') {
+      this.mapleLeafMat.diffuse.set(1.0, 0.74, 0.84);
+      this.cedarCanopyMat.diffuse.set(0.24, 0.38, 0.26);
+    } else if (season === 'summer') {
+      this.mapleLeafMat.diffuse.set(0.32, 0.58, 0.26);
+      this.cedarCanopyMat.diffuse.set(0.20, 0.34, 0.22);
+    } else if (season === 'winter') {
+      this.mapleLeafMat.diffuse.set(0.86, 0.90, 0.96);
+      this.cedarCanopyMat.diffuse.set(0.55, 0.62, 0.66);
+    } else {
+      this.mapleLeafMat.diffuse.set(1.0, 1.0, 1.0);
+      this.cedarCanopyMat.diffuse.set(0.24 + snowAcc * 0.3, 0.34 + snowAcc * 0.3, 0.25 + snowAcc * 0.35);
+    }
+    this.mapleLeafMat.update();
+    this.cedarCanopyMat.update();
+
+    // Weather-responsive outer water choppiness & darkening
+    this.outerWaterMat.gloss = 0.92 - rainIntensity * 0.14;
+    this.outerWaterMat.update();
+  }
+
   /**
    * Advances streaming, floating-origin rebasing, predictive worker dispatch,
    * 256 km² hierarchical macro-terrain, and streamed handcrafted districts.
    */
-  update(camWorldX: number, camWorldZ: number, velX = 0, velZ = 0, elapsedTime = 0): boolean {
-    // Animate outer river ripples, cascading waterfalls & gentle autumn foliage wind shimmer
-    this.outerWaterMat.normalMapOffset.x = elapsedTime * 0.04;
-    this.outerWaterMat.normalMapOffset.y = elapsedTime * 0.065;
-    this.outerWaterfallMat.normalMapOffset.y = -elapsedTime * 1.6;
+  update(camWorldX: number, camWorldZ: number, velX = 0, velZ = 0, elapsedTime = 0, rainIntensity = 0): boolean {
+    // Animate outer river ripples (faster in storms), waterfalls & gentle autumn foliage wind shimmer
+    const chop = 1.0 + rainIntensity * 1.8;
+    this.outerWaterMat.normalMapOffset.x = elapsedTime * 0.04 * chop;
+    this.outerWaterMat.normalMapOffset.y = elapsedTime * 0.065 * chop;
+    this.outerWaterfallMat.normalMapOffset.y = -elapsedTime * (1.6 + rainIntensity * 0.7);
     this.mapleLeafMat.diffuseMapOffset.x = Math.sin(elapsedTime * 1.4) * 0.012;
 
     const diff = this.planner.step(camWorldX, camWorldZ, MAX_MOUNTS_PER_FRAME, velX, velZ);

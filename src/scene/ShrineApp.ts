@@ -1,11 +1,21 @@
 import * as pc from 'playcanvas';
-import { CameraMode, GraphicsApi, QualityPreset, TimeOfDay, ViewpointId, WorldAreaKm2 } from '../types';
+import {
+  CameraMode,
+  GraphicsApi,
+  QualityPreset,
+  SeasonType,
+  TimeOfDay,
+  ViewpointId,
+  WeatherType,
+  WorldAreaKm2,
+} from '../types';
 import { GraphicsEngine } from '../graphics/GraphicsEngine';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
 import { DiagnosticsTracker } from '../graphics/Diagnostics';
 import { updateGlobalWindUniform } from '../graphics/WindMaterial';
 import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
 import { AtmosphereSystem } from './Atmosphere';
+import { WeatherSystem } from './WeatherSystem';
 import { clearWalkableZones } from '../world/TerrainMath';
 import { SpatialHashGrid } from '../world/SpatialHash';
 import { WorldStreamingEngine } from '../world/WorldStreamingEngine';
@@ -41,6 +51,8 @@ export class ShrineApp {
   private coreStaticBatchMis: pc.MeshInstance[] = [];
   private readonly streamingEngine: WorldStreamingEngine;
   private readonly atmosphere: AtmosphereSystem;
+  private readonly weather: WeatherSystem;
+  private readonly coreTerrain: ReturnType<typeof buildCoreTerrain>;
   private readonly arch: ReturnType<typeof buildShrineArchitecture>;
   private readonly restoredLandmarks: ReturnType<typeof buildRestoredLandmarks>;
   private readonly pond: ReturnType<typeof buildPondAndKoi>;
@@ -96,7 +108,7 @@ export class ShrineApp {
     const preCoreChildren = new Set(graphics.app.root.children);
 
     // 2. Sculpted Core Mountain Terrain (exact 256m = 2×2 128m chunk footprint)
-    buildCoreTerrain(graphics.app, textures, this.registry);
+    this.coreTerrain = buildCoreTerrain(graphics.app, textures, this.registry);
     onProgress?.(52);
 
     // 3. Core Shrine Landmarks (Grand Torii, 14 Senbon Torii, Stairs, Bridge, Enterable Haiden)
@@ -142,11 +154,12 @@ export class ShrineApp {
     );
     onProgress?.(90);
 
-    // 8. Visual-Parity Atmosphere (Sky Dome, Fog, God Rays, Dawn/Golden/Twilight)
+    // 8. Visual-Parity Atmosphere (Sky Dome, 24h Day/Night, Fog, Clouds, Underwater) & Weather/Seasons
     this.atmosphere = new AtmosphereSystem(graphics.app, graphics.cameraEntity, this.registry);
 
     // 9. Audio & First-Person / Free-Fly Controls
     this.audio = new AmbientAudio();
+    this.weather = new WeatherSystem(graphics.app, this.registry, isMobile, () => this.audio.playThunder());
     this.player = new PlayerController(graphics.cameraEntity, canvas, this.spatialHash, {
       onModeChange: (mode) => {
         this.hud?.setActiveMode(mode);
@@ -162,7 +175,14 @@ export class ShrineApp {
 
     // 10. Collapsible HUD & Mobile Controls
     this.hud = new HUDController({
-      onTimeOfDay: (tod) => this.atmosphere.setTimeOfDay(tod, false),
+      onTimeOfDay: (tod) => {
+        this.atmosphere.setTimeOfDay(tod, false);
+        this.hud.updateTimeDisplay(this.atmosphere.getTimeHours());
+      },
+      onSeason: (season) => this.weather.setSeason(season, false),
+      onWeather: (w) => this.weather.setWeather(w, false),
+      onDayCycleToggle: (enabled) => this.atmosphere.setDayCycleEnabled(enabled),
+      onTimeHoursChange: (hours) => this.atmosphere.setTimeHours(hours, false),
       onViewpoint: (view) => this.player.glideToViewpoint(view),
       onMode: (mode) => this.player.setMode(mode),
       onQuality: (q) => this.setQuality(q),
@@ -221,7 +241,23 @@ export class ShrineApp {
       setTimeOfDay: (tod: TimeOfDay, instant = false) => {
         this.atmosphere.setTimeOfDay(tod, instant);
         this.hud.setActiveTimeOfDay(tod);
+        this.hud.updateTimeDisplay(this.atmosphere.getTimeHours());
       },
+      setSeason: (season: SeasonType, instant = true) => {
+        this.weather.setSeason(season, instant);
+        this.hud.setActiveSeason(season);
+      },
+      setWeather: (weather: WeatherType, instant = true) => {
+        this.weather.setWeather(weather, instant);
+        this.hud.setActiveWeather(weather);
+      },
+      setTimeHours: (hours: number, instant = true) => {
+        this.atmosphere.setTimeHours(hours, instant);
+        this.hud.updateTimeDisplay(this.atmosphere.getTimeHours());
+      },
+      setDayCycleEnabled: (enabled: boolean) => this.atmosphere.setDayCycleEnabled(enabled),
+      getWeatherState: () =>
+        this.weather.getSnapshot(this.atmosphere.getTimeHours(), this.atmosphere.isDayCycleEnabled()),
       snapView: (view: ViewpointId) => {
         this.player.snapToViewpoint(view);
         this.hud.setActiveViewpoint(view);
@@ -576,7 +612,21 @@ export class ShrineApp {
     updateGlobalWindUniform(this.graphics.device, this.elapsedTime);
 
     const localCamPos = this.player.getLocalPosition();
+    const curRegion = getRegionAt(camPos.x, camPos.z);
+    this.weather.update(dt, this.elapsedTime, localCamPos, curRegion.id, camPos.y, isUw);
+    const wSnap = this.weather.getSnapshot(this.atmosphere.getTimeHours(), this.atmosphere.isDayCycleEnabled());
+    this.atmosphere.setWeatherModulation(wSnap.cloudCover, wSnap.rainIntensity, wSnap.snowIntensity, wSnap.lightningFlash);
     this.atmosphere.update(dt, localCamPos);
+    if (this.atmosphere.isDayCycleEnabled()) {
+      this.hud.updateTimeDisplay(this.atmosphere.getTimeHours());
+    }
+
+    // Apply seasonal palettes, wetness/puddles, and snow accumulation across core & streamed world
+    this.coreTerrain.applyEnvironment(wSnap.wetness, wSnap.snowAccumulation);
+    this.vegetation.applySeason(wSnap.season, wSnap.snowAccumulation);
+    this.streamingEngine.applyEnvironment(wSnap.season, wSnap.wetness, wSnap.snowAccumulation, wSnap.rainIntensity);
+    this.audio.setWeatherAudio(wSnap.rainIntensity);
+
     const atmoState = this.atmosphere.getCurrentState();
     this.graphics.setBloomStrength(atmoState.bloomIntensity);
 

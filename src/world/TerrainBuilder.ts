@@ -17,11 +17,15 @@ import { clamp, fbm2D, lerp, smoothstep } from '../utils/Noise';
  * Builds the sculpted core mountainside terrain with moody forest vertex coloring,
  * courtyard raked gravel pad, and distant alpine mountain ring.
  */
+export interface CoreTerrainHandle {
+  applyEnvironment: (wetness: number, snowAcc: number) => void;
+}
+
 export function buildCoreTerrain(
   app: pc.Application,
   textures: ProceduralTextureLibrary,
   registry: ResourceRegistry
-): void {
+): CoreTerrainHandle {
   const device = app.graphicsDevice;
 
   // 1. Main Sculpted Mountain Terrain (240m x 240m, 128x128 grid)
@@ -159,4 +163,53 @@ export function buildCoreTerrain(
   gravelPad.setLocalScale(29, 0.04, 29);
   gravelPad.setPosition(0, COURTYARD_Y + 0.01, -28.0);
   app.root.addChild(gravelPad);
+
+  // Subtle rain puddle overlay disc on courtyard & entrance path (fades in with wetness)
+  const puddleMat = registry.trackMaterial(new pc.StandardMaterial());
+  puddleMat.diffuse = new pc.Color(0.10, 0.16, 0.20);
+  puddleMat.normalMap = textures.waterNormal;
+  puddleMat.normalMapTiling = new pc.Vec2(6, 6);
+  puddleMat.useMetalness = true;
+  puddleMat.metalness = 0.45;
+  puddleMat.gloss = 0.96;
+  puddleMat.opacity = 0.0;
+  puddleMat.blendType = pc.BLEND_NORMAL;
+  puddleMat.depthWrite = false;
+  puddleMat.update();
+
+  const puddleDisc = new pc.Entity('RainPuddles');
+  puddleDisc.addComponent('render', { type: 'cylinder', material: puddleMat, castShadows: false, receiveShadows: false });
+  puddleDisc.setLocalScale(18, 0.02, 18);
+  puddleDisc.setPosition(0, COURTYARD_Y + 0.035, -24.5);
+  puddleDisc.enabled = false;
+  app.root.addChild(puddleDisc);
+
+  let lastWet = -1;
+  let lastSnow = -1;
+
+  return {
+    applyEnvironment: (wetness: number, snowAcc: number) => {
+      if (Math.abs(wetness - lastWet) < 0.03 && Math.abs(snowAcc - lastSnow) < 0.03) return;
+      lastWet = wetness;
+      lastSnow = snowAcc;
+
+      // Wet rain glossiness + snow accumulation albedo/emissive blend
+      terrainMat.metalness = 0.01 + wetness * 0.22;
+      terrainMat.gloss = 0.35 + wetness * 0.60 + snowAcc * 0.12;
+      terrainMat.diffuse.set(1.0 + snowAcc * 0.7, 1.0 + snowAcc * 0.72, 1.0 + snowAcc * 0.8);
+      terrainMat.emissive.set(snowAcc * 0.28, snowAcc * 0.30, snowAcc * 0.35);
+      terrainMat.update();
+
+      gravelMat.gloss = 0.35 + wetness * 0.60 + snowAcc * 0.12;
+      gravelMat.diffuse.set(1.0 + snowAcc * 0.45, 1.0 + snowAcc * 0.48, 1.0 + snowAcc * 0.55);
+      gravelMat.emissive.set(snowAcc * 0.26, snowAcc * 0.28, snowAcc * 0.32);
+      gravelMat.update();
+
+      puddleDisc.enabled = wetness > 0.15 && snowAcc < 0.4;
+      if (puddleDisc.enabled) {
+        puddleMat.opacity = clamp((wetness - 0.15) * 0.48, 0, 0.42);
+        puddleMat.update();
+      }
+    },
+  };
 }

@@ -1,4 +1,5 @@
 import * as pc from 'playcanvas';
+import { SeasonType } from '../types';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
 import { applyVertexWind } from '../graphics/WindMaterial';
 import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
@@ -16,6 +17,7 @@ import {
 import { clamp, mulberry32 } from '../utils/Noise';
 
 export interface VegetationSystem {
+  applySeason: (season: SeasonType, snowAcc: number) => void;
   update: (time: number, dt: number) => void;
 }
 
@@ -375,6 +377,33 @@ export function buildVegetation(
   const lm = new pc.Mat4(), lp = new pc.Vec3(), lr = new pc.Quat(), ls = new pc.Vec3();
 
   return {
+    applySeason: (season: SeasonType, snowAcc: number) => {
+      if (season === 'spring') {
+        mapleCardMat.diffuse.set(1.0, 0.72, 0.82); // Sakura cherry blossoms
+        mapleCardMat.emissive.set(0.22, 0.12, 0.16);
+        grassMat.diffuse.set(0.22, 0.42, 0.18);
+        cedarCanopyMat.diffuse.set(0.13, 0.25, 0.14);
+      } else if (season === 'summer') {
+        mapleCardMat.diffuse.set(0.28, 0.56, 0.24); // Lush emerald summer leaves
+        mapleCardMat.emissive.set(0.02, 0.05, 0.02);
+        grassMat.diffuse.set(0.16, 0.36, 0.14);
+        cedarCanopyMat.diffuse.set(0.10, 0.22, 0.11);
+      } else if (season === 'winter') {
+        mapleCardMat.diffuse.set(0.86, 0.90, 0.96); // Frost-dusted winter branches
+        mapleCardMat.emissive.set(0.14, 0.16, 0.20);
+        grassMat.diffuse.set(0.76, 0.80, 0.86);
+        cedarCanopyMat.diffuse.set(0.46, 0.54, 0.56);
+      } else {
+        // Autumn Momiji default
+        mapleCardMat.diffuse.set(1.0, 1.0, 1.0);
+        mapleCardMat.emissive.set(0.0, 0.0, 0.0);
+        grassMat.diffuse.set(0.18, 0.31, 0.14);
+        cedarCanopyMat.diffuse.set(0.11 + snowAcc * 0.3, 0.21 + snowAcc * 0.3, 0.12 + snowAcc * 0.35);
+      }
+      mapleCardMat.update();
+      grassMat.update();
+      cedarCanopyMat.update();
+    },
     update: (time: number, dt: number) => {
       // Gentle mountain breeze foliage sway on maple leaves & bamboo canopies
       const windX = Math.sin(time * 1.35) * 0.014;
