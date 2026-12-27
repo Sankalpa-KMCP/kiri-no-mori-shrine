@@ -216,6 +216,7 @@ export class WorldStreamingEngine {
       SEVEN_REGION_MANIFEST.surroundingLandscapeKm2
     );
     this.districtManager = new StreamedDistrictManager(
+      app,
       this.worldRoot,
       textures,
       registry,

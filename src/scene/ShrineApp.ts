@@ -15,8 +15,8 @@ import { buildPondAndKoi } from '../world/PondAndKoi';
 import { buildStoneLanterns } from '../world/Lanterns';
 import { buildVegetation } from '../world/Vegetation';
 import { sampleBiome } from '../world/Biomes';
-import { getTerrainHeight } from '../world/TerrainMath';
-import { SEVEN_REGION_MANIFEST, getRegionAt } from '../world/WorldManifest';
+import { getTerrainHeight, getWalkHeight } from '../world/TerrainMath';
+import { REGIONAL_VIEWPOINTS, RegionId, SEVEN_REGION_MANIFEST, getRegionAt } from '../world/WorldManifest';
 import { getBridgeCrossings } from '../world/RoadAndRiverNetwork';
 import { PlayerController } from '../controls/PlayerController';
 import { MobileJoystick } from '../controls/MobileJoystick';
@@ -36,6 +36,7 @@ export class ShrineApp {
   private readonly spatialHash: SpatialHashGrid;
   private readonly worldRoot: pc.Entity;
   private readonly coreWorldRoot: pc.Entity;
+  private coreStaticBatchMis: pc.MeshInstance[] = [];
   private readonly streamingEngine: WorldStreamingEngine;
   private readonly atmosphere: AtmosphereSystem;
   private readonly arch: ReturnType<typeof buildShrineArchitecture>;
@@ -229,10 +230,22 @@ export class ShrineApp {
       teleportWorld: (wx: number, wz: number, wy?: number) => {
         this.player.teleportWorld(wx, wz, wy);
         const pos = this.player.getPosition();
-        this.streamingEngine.update(pos.x, pos.z, 0, 0);
+        this.streamingEngine.update(pos.x, pos.z, 0, 0, this.elapsedTime);
         const origin = this.streamingEngine.getOrigin();
         this.player.setOriginOffset(origin.x, origin.z);
       },
+      visitRegion: (regionId: RegionId) => {
+        const vp = REGIONAL_VIEWPOINTS[regionId];
+        if (!vp) return;
+        this.player.snapCamera(vp.position, vp.lookAt, 'walk');
+        this.streamingEngine.update(vp.position.x, vp.position.z, 0, 0, this.elapsedTime);
+        const origin = this.streamingEngine.getOrigin();
+        this.player.setOriginOffset(origin.x, origin.z);
+        this.hud.setActiveMode('walk');
+      },
+      getWalkHeightAt: (wx: number, wz: number) => getWalkHeight(wx, wz),
+      resolveCollisionAt: (wx: number, wz: number) => this.spatialHash.resolveHorizontal(wx, wz, 0.45),
+      getRegionalViewpoints: () => REGIONAL_VIEWPOINTS,
       getCameraPos: () => {
         const p = this.player.getPosition();
         return [p.x, p.y, p.z];
@@ -312,14 +325,12 @@ export class ShrineApp {
     visit(coreRoot, false);
     batcher.generate([group.id]);
 
-    // Reparent generated static batch entities under coreRoot so floating-origin shifts them cleanly
+    // Track static batch MeshInstances so they hide cleanly beyond 420 m (before any 512 m origin rebase)
     const batchList = (batcher as unknown as { _batchList?: Array<{ meshInstance?: pc.MeshInstance }> })._batchList;
     if (batchList) {
-      for (const b of batchList) {
-        const node = b.meshInstance?.node;
-        if (node && node.parent === app.root) {
-          node.reparent(coreRoot);
-        }
+      for (let i = 0; i < batchList.length; i++) {
+        const mi = batchList[i]?.meshInstance;
+        if (mi) this.coreStaticBatchMis.push(mi);
       }
     }
   }
@@ -505,6 +516,13 @@ export class ShrineApp {
     if (originShifted) {
       const origin = this.streamingEngine.getOrigin();
       this.player.setOriginOffset(origin.x, origin.z);
+    }
+
+    // Hide core sanctuary & its static batches when > 420 m away (before any 512 m origin rebase)
+    const nearCore = Math.hypot(camPos.x, camPos.z) < 420;
+    if (this.coreWorldRoot.enabled !== nearCore) {
+      this.coreWorldRoot.enabled = nearCore;
+      for (const mi of this.coreStaticBatchMis) mi.visible = nearCore;
     }
 
     const localCamPos = this.player.getLocalPosition();
