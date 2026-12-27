@@ -60,6 +60,8 @@ export interface PlayerControllerCallbacks {
  */
 export class PlayerController {
   private mode: CameraMode = 'walk';
+  private perspective: 'first' | 'third' = 'first';
+  private inVehicle = false;
   private yaw = 0;
   private pitch = 0;
   private readonly keys = new Set<string>();
@@ -163,6 +165,24 @@ export class PlayerController {
 
   getMode(): CameraMode {
     return this.mode;
+  }
+
+  getCameraPerspective(): 'first' | 'third' {
+    return this.perspective;
+  }
+
+  setCameraPerspective(p: 'first' | 'third'): void {
+    this.perspective = p;
+    this.applyTransform();
+  }
+
+  toggleCameraPerspective(): 'first' | 'third' {
+    this.setCameraPerspective(this.perspective === 'first' ? 'third' : 'first');
+    return this.perspective;
+  }
+
+  setInVehicle(inVehicle: boolean): void {
+    this.inVehicle = inVehicle;
   }
 
   isGrounded(): boolean {
@@ -327,7 +347,22 @@ export class PlayerController {
   }
 
   private applyTransform(): void {
-    this.cameraEntity.setPosition(this.pos.x - this.originX, this.pos.y, this.pos.z - this.originZ);
+    let camX = this.pos.x;
+    let camY = this.pos.y;
+    let camZ = this.pos.z;
+
+    if (this.perspective === 'third' && this.mode === 'walk') {
+      const dist = this.inVehicle ? 6.4 : 4.4;
+      const lift = this.inVehicle ? 1.85 : 1.25;
+      // Pull camera smoothly behind player/vehicle along view vector
+      camX = this.pos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * dist;
+      camZ = this.pos.z + Math.cos(this.yaw) * Math.cos(this.pitch) * dist;
+      const desiredY = this.pos.y + lift - Math.sin(this.pitch) * dist * 0.55;
+      const minGround = getWalkHeight(camX, camZ) + 0.65;
+      camY = Math.max(minGround, desiredY);
+    }
+
+    this.cameraEntity.setPosition(camX - this.originX, camY, camZ - this.originZ);
     this.cameraEntity.setEulerAngles((this.pitch * 180) / Math.PI, (this.yaw * 180) / Math.PI, 0);
   }
 

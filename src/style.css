@@ -888,3 +888,20 @@ kbd {
     left: 12px;
   }
 }
+
+
+#btn-mobile-dive {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background: rgba(14, 74, 98, 0.78);
+  color: #e0f2fe;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.world-map-controls button.active {
+  background: rgba(224, 179, 106, 0.32);
+  border-color: rgba(224, 179, 106, 0.85);
+}

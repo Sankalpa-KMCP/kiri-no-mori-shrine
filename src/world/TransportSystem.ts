@@ -167,9 +167,10 @@ export class TransportSystem {
     this.ferryEnt.addChild(lamp);
     this.root.addChild(this.ferryEnt);
 
-    // 4. Hakurei Mountain Ropeway Stations + Suspended Gondola Cabin
+    // 4. Hakurei Mountain Ropeway Stations, 12 Intermediate Support Pylons, Visible Twin Cables & Gondola
     this.buildRopewayStation('RopewayStation_Lower', this.ropeStart.x, getTerrainHeight(this.ropeStart.x, this.ropeStart.z), this.ropeStart.z, mats);
     this.buildRopewayStation('RopewayStation_Upper', this.ropeEnd.x, getTerrainHeight(this.ropeEnd.x, this.ropeEnd.z), this.ropeEnd.z, mats);
+    this.buildRopewayPylonsAndCables(mats);
 
     this.gondolaEnt = new pc.Entity('MountainGondola');
     const gBody = new pc.Entity();
@@ -242,6 +243,64 @@ export class TransportSystem {
     st.addChild(tower);
     st.addChild(roof);
     this.root.addChild(st);
+  }
+
+  /** Builds 12 intermediate support pylons and visible twin suspension cables along the 2.43 km ropeway span */
+  private buildRopewayPylonsAndCables(mats: ReturnType<typeof createArchMaterialPalette>): void {
+    const pylons = 12;
+    const nodes: Vec3Like[] = [];
+    for (let i = 0; i <= pylons; i++) {
+      const t = i / pylons;
+      const x = lerp(this.ropeStart.x, this.ropeEnd.x, t);
+      const z = lerp(this.ropeStart.z, this.ropeEnd.z, t);
+      const groundY = getTerrainHeight(x, z);
+      const topY = Math.max(lerp(this.ropeStart.y, this.ropeEnd.y, t), groundY + 13.5);
+      nodes.push({ x, y: topY + 2.2, z });
+
+      if (i > 0 && i < pylons) {
+        const h = Math.max(10, topY + 2.5 - groundY);
+        const pylon = new pc.Entity(`RopewayPylon_${i}`);
+        pylon.setLocalPosition(x, groundY, z);
+
+        const mast = new pc.Entity();
+        mast.addComponent('render', { type: 'cylinder', material: mats.darkTimber, castShadows: false });
+        mast.setLocalPosition(0, h * 0.5, 0);
+        mast.setLocalScale(0.55, h, 0.55);
+
+        const crossArm = new pc.Entity();
+        crossArm.addComponent('render', { type: 'box', material: mats.bronze, castShadows: false });
+        crossArm.setLocalPosition(0, h, 0);
+        crossArm.setLocalScale(4.6, 0.35, 0.45);
+
+        pylon.addChild(mast);
+        pylon.addChild(crossArm);
+        this.root.addChild(pylon);
+      }
+    }
+
+    // Visible twin steel suspension cables spanning pylon-to-pylon
+    for (let i = 0; i < nodes.length - 1; i++) {
+      const a = nodes[i];
+      const b = nodes[i + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dy, dz);
+      const midX = (a.x + b.x) * 0.5;
+      const midY = (a.y + b.y) * 0.5;
+      const midZ = (a.z + b.z) * 0.5;
+      const yawDeg = (Math.atan2(dx, dz) * 180) / Math.PI;
+      const pitchDeg = (-Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI;
+
+      for (const side of [-1.8, 1.8]) {
+        const cable = new pc.Entity(`RopewayCable_${i}_${side > 0 ? 'R' : 'L'}`);
+        cable.addComponent('render', { type: 'box', material: mats.darkStone, castShadows: false, receiveShadows: false });
+        cable.setLocalPosition(midX + side, midY, midZ);
+        cable.setLocalEulerAngles(pitchDeg, yawDeg, 0);
+        cable.setLocalScale(0.12, 0.12, len);
+        this.root.addChild(cable);
+      }
+    }
   }
 
   isMounted(): boolean {

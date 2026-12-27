@@ -44,6 +44,7 @@ export class WorldMapController {
 
   private readonly halfWorld = 4000; // 64 km² = [-4000, +4000]
   private customMarkers: CustomMapMarker[] = [];
+  private pinMode = false;
 
   constructor(private readonly callbacks: WorldMapCallbacks, initialMarkers: CustomMapMarker[] = []) {
     this.customMarkers = [...initialMarkers];
@@ -125,6 +126,14 @@ export class WorldMapController {
       this.panZ = 0;
       this.setZoom(1.0);
     });
+    const pinBtn = document.getElementById('btn-map-pin-mode');
+    pinBtn?.addEventListener('click', () => {
+      this.pinMode = !this.pinMode;
+      pinBtn.classList.toggle('active', this.pinMode);
+    });
+    document.getElementById('btn-map-clear-pins')?.addEventListener('click', () => {
+      this.clearCustomMarkers();
+    });
 
     if (!this.canvas) return;
     this.canvas.addEventListener(
@@ -167,8 +176,8 @@ export class WorldMapController {
       const sy = ((e.clientY - rect.top) / rect.height) * this.canvas.height;
       const { wx, wz } = this.screenToWorld(sx, sy);
 
-      // Shift+Click places a custom waypoint marker instead of fast-traveling
-      if (e.shiftKey) {
+      // Shift+Click or mobile '+ Pin' mode places a custom waypoint marker
+      if (e.shiftKey || this.pinMode) {
         this.addCustomMarker(wx, wz);
         return;
       }

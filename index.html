@@ -152,11 +152,12 @@
             <button id="btn-reset-progress" class="map-open-btn" title="Reset Save">Reset</button>
           </div>
           <div id="exploration-progress" style="font-size:0.68rem;color:var(--text-secondary);margin-bottom:6px;">
-            Discovered: <b>0 / 14</b> landmarks
+            Discovered: <b>0 / 14</b> · Wildlife: <b>0 / 8</b>
           </div>
           <div class="key-hints">
             <span><kbd>WASD</kbd> Move</span>
             <span><kbd>Space</kbd> Jump/Climb</span>
+            <span><kbd>C</kbd> 1st/3rd Cam</span>
             <span><kbd>V</kbd> Ride/Board</span>
             <span><kbd>G</kbd> Map</span>
             <span><kbd>E</kbd> Door</span>
@@ -203,6 +204,8 @@
               <span class="map-sub">Click a landmark pin or any location to fast travel · Drag to pan · Scroll to zoom</span>
             </div>
             <div class="world-map-controls">
+              <button id="btn-map-pin-mode" title="Tap map to place custom waypoint">+ Pin</button>
+              <button id="btn-map-clear-pins" title="Clear custom waypoints">Clear</button>
               <button id="btn-map-zoom-out" title="Zoom Out">−</button>
               <span id="map-zoom-label">1.0×</span>
               <button id="btn-map-zoom-in" title="Zoom In">+</button>
@@ -231,13 +234,14 @@
         <span id="transport-prompt-label">Ride</span> · <kbd>V</kbd> / Tap
       </button>
 
-      <!-- Mobile quick flight / jump / ride / map buttons -->
+      <!-- Mobile quick flight / jump / dive / ride / map buttons -->
       <div id="mobile-actions" aria-label="Quick Actions">
         <div id="mobile-fly-alt" class="hidden">
           <button id="btn-fly-up" aria-label="Ascend">▲</button>
           <button id="btn-fly-down" aria-label="Descend">▼</button>
         </div>
         <button id="btn-mobile-ride" class="hidden" aria-label="Ride or Board">Ride</button>
+        <button id="btn-mobile-dive" class="hidden" aria-label="Dive Underwater">Dive</button>
         <button id="btn-mobile-map" aria-label="Open World Map">Map</button>
         <button id="btn-mobile-jump" aria-label="Jump or Swim Up">Jump</button>
         <button id="btn-mobile-fly" aria-label="Toggle Free-Fly">Fly</button>
