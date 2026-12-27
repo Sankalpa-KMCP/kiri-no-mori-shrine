@@ -1,8 +1,8 @@
-# Kiri-no-Mori Shrine (霧の森神社) — Dynamic Weather & Four Seasons Open World (Phase 7)
+# Kiri-no-Mori Shrine (霧の森神社) — Open World Transportation & Exploration (Phase 8)
 
-A free-roaming 3D Japanese mountain-to-sea open world built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — featuring a **continuous 24h day/night cycle, dynamic clouds, mist, rain, thunderstorms, snowfall, all four seasons (Spring Sakura, Summer Emerald, Autumn Momiji, Winter Snow), wet puddles, GPU vertex wind, jumping, swimming, underwater rendering, an interactive 64 km² world map**, and **7 richly detailed regions** framed by a **`256 km²` hierarchical landscape** at ~60 FPS on integrated laptop GPUs.
+A free-roaming 3D Japanese mountain-to-sea open world built with **PlayCanvas Engine**, **strict TypeScript**, and **Vite** — featuring **rideable Kiso-uma horses, controllable wooden boats, a coastal passenger ferry, the Hakurei mountain ropeway, cliff climbing, live minimap & custom map markers, 14-landmark discovery tracking, local save/load persistence, dedicated white-pink Sakura blossoms, dynamic weather & four seasons, 24h day/night cycle**, and **7 richly detailed regions** across a **`64 km²` playable world** framed by a **`256 km²` hierarchical landscape** at ~60 FPS on integrated laptop GPUs.
 
-> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–7 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
+> **Branch note:** This `feat/playcanvas-foundation` branch implements Phases 1–8 of the PlayCanvas migration. The original Three.js implementation remains preserved untouched on `main`.
 
 ## Architecture & Features
 
@@ -59,5 +59,6 @@ npm start            # Preview production build
 4. **Phase 4 (Complete)**: Unified 7-region `WorldManifest`, coherent mountain-to-sea geography, Lake Kagami & Shio-no-Ura coastline, connected spline roads/rivers/bridges, `256 km²` hierarchical macro-terrain, lazy-streamed handcrafted districts, and `1,024 km²`-ready boundary architecture.
 5. **Phase 5 (Complete)**: Detailed non-repetitive settlements across all 7 regions, enterable furnished buildings with open doorways, walkable arched river bridges, elevated castle stairs/keep/piers, hidden caves/gardens/ruins, moored traditional boats, regional viewpoints, and floating-origin-safe district batching.
 6. **Phase 6 (Complete)**: Jumping, gravity & reliable ground detection (`Space` / mobile `Jump`), swimming, diving & underwater rendering (`Ctrl`/`Q`), interactive zoomable 64 km² World Map with fast travel (`G` / mobile `Map`), GPU vertex-displacement wind shader (`WindMaterial.ts`), reflective double-sided water & shoreline foam, and fixed Lake Kagami pier viewpoint.
-7. **Phase 7 (Complete — Current)**: Continuous 24h day/night cycle, dynamic sky clouds, regional auto-weather & manual controls (`Auto / Clear / Mist / Rain / Storm / Snow`), all four seasons (`Spring / Summer / Autumn / Winter`) with drifting Sakura petals, autumn leaves & snowfall in a single fixed-capacity GPU instanced particle buffer, wet surfaces/puddles, snow accumulation, thunderstorm lightning & procedural rain/thunder Web Audio.
-8. **Phase 8**: Pooled wildlife & settlement NPCs, Vite bundle code-splitting, extended endurance soak, and final pre-merge review.
+7. **Phase 7 (Complete)**: Continuous 24h day/night cycle, dynamic sky clouds, regional auto-weather & manual controls, all four seasons with fixed-capacity GPU precipitation, wet surfaces/puddles, snow accumulation, lightning & weather audio.
+8. **Phase 8 (Complete — Current)**: Rideable Kiso-uma horses, controllable wooden boats, scheduled coastal passenger ferry, Hakurei mountain ropeway stations & gondola, steep-slope climbing, circular HUD minimap & custom waypoint markers, 14-site landmark discovery tracking, localStorage save/load persistence, dedicated white-pink 5-petal Sakura blossom texture, regional rain puddles, and context-aware mobile `Ride` controls.
+9. **Phase 9**: Pooled ambient wildlife & settlement NPCs, Vite bundle code-splitting, extended endurance soak, and final pre-merge review.

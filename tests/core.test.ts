@@ -50,6 +50,8 @@ import {
 } from '../src/world/WorldManifest';
 import { getBridgeCrossings } from '../src/world/RoadAndRiverNetwork';
 import { resolveRegionalWeather } from '../src/scene/WeatherSystem';
+import { ExplorationTracker } from '../src/world/ExplorationTracker';
+import { clearGameState, loadGameState, saveGameState } from '../src/utils/SaveSystem';
 import { AdaptiveQualityGovernor } from '../src/graphics/AdaptiveQuality';
 
 describe('Noise utilities', () => {
@@ -327,6 +329,56 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
     expect(resolveRegionalWeather('auto', 'spring', 'kiri_no_mori', 14)).toBe('clear');
     expect(resolveRegionalWeather('storm', 'summer', 'kiri_no_mori', 14)).toBe('storm');
     expect(resolveRegionalWeather('rain', 'spring', 'take_no_sato', 12)).toBe('rain');
+  });
+
+  it('tracks all 14 regional/hidden discoveries and persists save/load state cleanly', () => {
+    const tracker = new ExplorationTracker();
+    expect(tracker.sites.length).toBe(14);
+    expect(tracker.getSnapshot().discoveredCount).toBe(0);
+
+    // Visiting Entrance discovers Kiri-no-Mori Sanctuary
+    const found = tracker.update(0, 45.2);
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    expect(tracker.getSnapshot().discoveredIds).toContain('landmark:kiri_no_mori');
+
+    // In-memory mock Storage verifies SaveSystem round-trip & reset
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+
+    const ok = saveGameState(
+      {
+        version: 1,
+        savedAt: '2026-12-28T00:00:00Z',
+        playerPos: [12, 14, -20],
+        playerYaw: 1.5,
+        discoveredIds: tracker.getSnapshot().discoveredIds,
+        customMarkers: [{ id: 'm1', x: 500, z: -300, label: 'Camp' }],
+        settings: {
+          season: 'spring',
+          weather: 'rain',
+          timeHours: 8.5,
+          dayCycleEnabled: true,
+          quality: 'high',
+          bloom: true,
+          adaptive: true,
+        },
+      },
+      mockStorage
+    );
+    expect(ok).toBe(true);
+
+    const loaded = loadGameState(mockStorage);
+    expect(loaded).not.toBeNull();
+    expect(loaded!.settings.season).toBe('spring');
+    expect(loaded!.customMarkers.length).toBe(1);
+    expect(loaded!.discoveredIds).toContain('landmark:kiri_no_mori');
+
+    expect(clearGameState(mockStorage)).toBe(true);
+    expect(loadGameState(mockStorage)).toBeNull();
   });
 });
 
