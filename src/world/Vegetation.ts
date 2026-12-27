@@ -375,6 +375,14 @@ export function buildVegetation(
 
   return {
     update: (time: number, dt: number) => {
+      // Gentle mountain breeze foliage sway on maple leaves & bamboo canopies
+      const windX = Math.sin(time * 1.35) * 0.014;
+      const windY = Math.cos(time * 0.95) * 0.008;
+      mapleCardMat.diffuseMapOffset.x = windX;
+      mapleCardMat.diffuseMapOffset.y = windY;
+      bambooLeafMat.diffuseMapOffset.x = -windX * 1.15;
+      bambooLeafMat.diffuseMapOffset.y = windY;
+
       const cDt = clamp(dt, 0, 0.05);
       for (let i = 0; i < leaves.length; i++) {
         const l = leaves[i];

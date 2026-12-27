@@ -5,13 +5,17 @@ import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
 import { SpatialHashGrid } from './SpatialHash';
 import { WorldStreamingPlanner, createStreamingConfig } from './StreamingPlanner';
 import {
+  CHUNK_MAX_BAMBOO,
   CHUNK_MAX_BOULDERS,
   CHUNK_MAX_CEDARS,
+  CHUNK_MAX_LANDMARKS,
   CHUNK_MAX_MAPLES,
   ChunkGenRequest,
   ChunkGenResult,
   generateChunkData,
 } from './ChunkGenerator';
+import { createMergedBambooMesh, createMergedWaysideToriiMesh } from './ModularAssets';
+import { OUTER_WATER_LEVEL } from './Biomes';
 import { getTerrainHeight } from './TerrainMath';
 import { lerp, smoothstep } from '../utils/Noise';
 
@@ -37,9 +41,17 @@ interface ChunkSlot {
   mapleTrunkMi: pc.MeshInstance;
   mapleCanopyMi: pc.MeshInstance;
   mapleVb: pc.VertexBuffer;
+  bambooEnt: pc.Entity;
+  bambooMi: pc.MeshInstance;
+  bambooVb: pc.VertexBuffer;
   boulderEnt: pc.Entity;
   boulderMi: pc.MeshInstance;
   boulderVb: pc.VertexBuffer;
+  landmarkEnt: pc.Entity;
+  landmarkMi: pc.MeshInstance;
+  landmarkVb: pc.VertexBuffer;
+  waterEnt: pc.Entity;
+  waterfallEnt: pc.Entity;
 }
 
 /**
@@ -234,6 +246,9 @@ export class WorldStreamingEngine {
   private readonly device: pc.GraphicsDevice;
   private readonly streamedRoot: pc.Entity;
   private readonly distantHorizon: pc.Entity;
+  private readonly outerWaterMat: pc.StandardMaterial;
+  private readonly outerWaterfallMat: pc.StandardMaterial;
+  private readonly mapleLeafMat: pc.StandardMaterial;
 
   private readonly pool: ChunkSlot[] = [];
   private readonly activeSlots = new Map<string, ChunkSlot>();
@@ -297,6 +312,14 @@ export class WorldStreamingEngine {
     mapleLeafMat.cull = pc.CULLFACE_NONE;
     mapleLeafMat.gloss = 0.2;
     mapleLeafMat.update();
+    this.mapleLeafMat = mapleLeafMat;
+
+    const bambooMat = registry.trackMaterial(new pc.StandardMaterial());
+    bambooMat.diffuseMap = textures.bambooCulm.map;
+    bambooMat.diffuse = new pc.Color(0.56, 0.78, 0.44);
+    bambooMat.cull = pc.CULLFACE_NONE;
+    bambooMat.gloss = 0.28;
+    bambooMat.update();
 
     const boulderMat = registry.trackMaterial(new pc.StandardMaterial());
     boulderMat.diffuseMap = textures.mossyGranite.map;
@@ -304,12 +327,44 @@ export class WorldStreamingEngine {
     boulderMat.gloss = 0.15;
     boulderMat.update();
 
+    const toriiMat = registry.trackMaterial(new pc.StandardMaterial());
+    toriiMat.diffuseMap = textures.vermilionLacquer.map;
+    toriiMat.diffuse = new pc.Color(0.92, 0.24, 0.14);
+    toriiMat.gloss = 0.48;
+    toriiMat.update();
+
+    this.outerWaterMat = registry.trackMaterial(new pc.StandardMaterial());
+    this.outerWaterMat.diffuse = new pc.Color(0.08, 0.28, 0.26);
+    this.outerWaterMat.normalMap = textures.waterNormal;
+    this.outerWaterMat.normalMapTiling = new pc.Vec2(10, 10);
+    this.outerWaterMat.gloss = 0.85;
+    this.outerWaterMat.opacity = 0.82;
+    this.outerWaterMat.blendType = pc.BLEND_NORMAL;
+    this.outerWaterMat.update();
+
+    this.outerWaterfallMat = registry.trackMaterial(new pc.StandardMaterial());
+    this.outerWaterfallMat.diffuse = new pc.Color(0.80, 0.92, 0.96);
+    this.outerWaterfallMat.emissive = new pc.Color(0.32, 0.45, 0.50);
+    this.outerWaterfallMat.emissiveIntensity = 0.5;
+    this.outerWaterfallMat.normalMap = textures.waterNormal;
+    this.outerWaterfallMat.normalMapTiling = new pc.Vec2(2, 6);
+    this.outerWaterfallMat.opacity = 0.72;
+    this.outerWaterfallMat.blendType = pc.BLEND_NORMAL;
+    this.outerWaterfallMat.cull = pc.CULLFACE_NONE;
+    this.outerWaterfallMat.depthWrite = false;
+    this.outerWaterfallMat.update();
+
     const cedarTrunkMesh = createOffsetCylinderMesh(this.device, registry, 0.28, 7.6, 3.8);
     const cedarCanopyMesh = createMergedCedarCanopyMesh(this.device, registry);
     const mapleTrunkMesh = createOffsetCylinderMesh(this.device, registry, 0.17, 3.8, 1.9);
     const mapleCanopyMesh = createCrossedMapleCanopyMesh(this.device, registry);
+    const bambooMesh = createMergedBambooMesh(this.device, registry);
     const boulderMesh = registry.trackMesh(
       pc.Mesh.fromGeometry(this.device, new pc.SphereGeometry({ radius: 0.9, latitudeBands: 6, longitudeBands: 8 }))
+    );
+    const toriiMesh = createMergedWaysideToriiMesh(this.device, registry);
+    const waterPlaneMesh = registry.trackMesh(
+      pc.Mesh.fromGeometry(this.device, new pc.PlaneGeometry({ halfExtents: new pc.Vec2(64, 64) }))
     );
 
     const instFormat = pc.VertexFormat.getDefaultInstancingFormat(this.device);
@@ -392,6 +447,56 @@ export class WorldStreamingEngine {
       boulderEnt.addComponent('render', { meshInstances: [boulderMi], castShadows: false, receiveShadows: true });
       root.addChild(boulderEnt);
 
+      const bambooVb = registry.trackVertexBuffer(
+        new pc.VertexBuffer(this.device, instFormat, CHUNK_MAX_BAMBOO, {
+          usage: pc.BUFFER_DYNAMIC,
+          data: new Float32Array(CHUNK_MAX_BAMBOO * 16).buffer,
+        })
+      );
+      const bambooMi = new pc.MeshInstance(bambooMesh, bambooMat);
+      bambooMi.cull = false;
+      bambooMi.setInstancing(bambooVb);
+      const bambooEnt = new pc.Entity('BambooGrove');
+      bambooEnt.addComponent('render', { meshInstances: [bambooMi], castShadows: false, receiveShadows: true });
+      bambooEnt.enabled = false;
+      root.addChild(bambooEnt);
+
+      const landmarkVb = registry.trackVertexBuffer(
+        new pc.VertexBuffer(this.device, instFormat, CHUNK_MAX_LANDMARKS, {
+          usage: pc.BUFFER_DYNAMIC,
+          data: new Float32Array(CHUNK_MAX_LANDMARKS * 16).buffer,
+        })
+      );
+      const landmarkMi = new pc.MeshInstance(toriiMesh, toriiMat);
+      landmarkMi.cull = false;
+      landmarkMi.setInstancing(landmarkVb);
+      const landmarkEnt = new pc.Entity('TrailTorii');
+      landmarkEnt.addComponent('render', { meshInstances: [landmarkMi], castShadows: false, receiveShadows: true });
+      landmarkEnt.enabled = false;
+      root.addChild(landmarkEnt);
+
+      // Pooled outer river / natural pond surface plane (enabled only in chunks with water)
+      const waterEnt = new pc.Entity('ChunkWater');
+      waterEnt.addComponent('render', {
+        meshInstances: [new pc.MeshInstance(waterPlaneMesh, this.outerWaterMat)],
+        castShadows: false,
+        receiveShadows: true,
+      });
+      waterEnt.setLocalPosition(64, OUTER_WATER_LEVEL, 64);
+      waterEnt.enabled = false;
+      root.addChild(waterEnt);
+
+      // Pooled procedural cliff waterfall curtain (enabled only when river drops over a cliff)
+      const waterfallEnt = new pc.Entity('ChunkWaterfall');
+      waterfallEnt.addComponent('render', {
+        type: 'box',
+        material: this.outerWaterfallMat,
+        castShadows: false,
+        receiveShadows: false,
+      });
+      waterfallEnt.enabled = false;
+      root.addChild(waterfallEnt);
+
       this.pool.push({
         id: i,
         inUse: false,
@@ -410,9 +515,17 @@ export class WorldStreamingEngine {
         mapleTrunkMi,
         mapleCanopyMi,
         mapleVb,
+        bambooEnt,
+        bambooMi,
+        bambooVb,
         boulderEnt,
         boulderMi,
         boulderVb,
+        landmarkEnt,
+        landmarkMi,
+        landmarkVb,
+        waterEnt,
+        waterfallEnt,
       });
     }
 
@@ -463,7 +576,13 @@ export class WorldStreamingEngine {
    * Advances streaming, floating-origin rebasing, predictive worker dispatch,
    * and distant horizon positioning for the current frame.
    */
-  update(camWorldX: number, camWorldZ: number, velX = 0, velZ = 0): boolean {
+  update(camWorldX: number, camWorldZ: number, velX = 0, velZ = 0, elapsedTime = 0): boolean {
+    // Animate outer river ripples, cascading waterfalls & gentle autumn foliage wind shimmer
+    this.outerWaterMat.normalMapOffset.x = elapsedTime * 0.04;
+    this.outerWaterMat.normalMapOffset.y = elapsedTime * 0.065;
+    this.outerWaterfallMat.normalMapOffset.y = -elapsedTime * 1.6;
+    this.mapleLeafMat.diffuseMapOffset.x = Math.sin(elapsedTime * 1.4) * 0.012;
+
     const diff = this.planner.step(camWorldX, camWorldZ, MAX_MOUNTS_PER_FRAME, velX, velZ);
 
     if (diff.originShifted) {
@@ -574,7 +693,21 @@ export class WorldStreamingEngine {
     // Upload instanced matrices into pre-allocated dynamic VertexBuffers
     this.uploadInstancing(slot.cedarVb, res.cedarMatrices, res.cedarCount, [slot.cedarTrunkMi, slot.cedarCanopyMi], [slot.cedarTrunkEnt, slot.cedarCanopyEnt]);
     this.uploadInstancing(slot.mapleVb, res.mapleMatrices, res.mapleCount, [slot.mapleTrunkMi, slot.mapleCanopyMi], [slot.mapleTrunkEnt, slot.mapleCanopyEnt]);
+    this.uploadInstancing(slot.bambooVb, res.bambooMatrices, res.bambooCount, [slot.bambooMi], [slot.bambooEnt]);
     this.uploadInstancing(slot.boulderVb, res.boulderMatrices, res.boulderCount, [slot.boulderMi], [slot.boulderEnt]);
+    this.uploadInstancing(slot.landmarkVb, res.landmarkMatrices, res.landmarkCount, [slot.landmarkMi], [slot.landmarkEnt]);
+
+    // Toggle pooled river/pond water surface & waterfall curtain
+    slot.waterEnt.enabled = res.hasWater;
+    if (res.hasWater) {
+      slot.waterEnt.setLocalPosition(64, res.waterY, 64);
+    }
+    slot.waterfallEnt.enabled = res.hasWaterfall;
+    if (res.hasWaterfall) {
+      const dropH = Math.max(4.5, res.waterfallY - res.waterY);
+      slot.waterfallEnt.setLocalPosition(res.waterfallX, res.waterY + dropH * 0.5, res.waterfallZ);
+      slot.waterfallEnt.setLocalScale(3.4, dropH, 0.25);
+    }
 
     // Stream LOD0 spatial-hash colliders (replacing any prior colliders for this cell)
     const colKey = `chunk:${res.key}`;

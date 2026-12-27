@@ -10,9 +10,12 @@ import { SpatialHashGrid } from '../world/SpatialHash';
 import { WorldStreamingEngine } from '../world/WorldStreamingEngine';
 import { buildCoreTerrain } from '../world/TerrainBuilder';
 import { buildShrineArchitecture } from '../world/ShrineArchitecture';
+import { buildRestoredLandmarks } from '../world/RestoredLandmarks';
 import { buildPondAndKoi } from '../world/PondAndKoi';
 import { buildStoneLanterns } from '../world/Lanterns';
 import { buildVegetation } from '../world/Vegetation';
+import { sampleBiome } from '../world/Biomes';
+import { getTerrainHeight } from '../world/TerrainMath';
 import { PlayerController } from '../controls/PlayerController';
 import { MobileJoystick } from '../controls/MobileJoystick';
 import { AmbientAudio } from '../audio/AmbientAudio';
@@ -34,6 +37,7 @@ export class ShrineApp {
   private readonly streamingEngine: WorldStreamingEngine;
   private readonly atmosphere: AtmosphereSystem;
   private readonly arch: ReturnType<typeof buildShrineArchitecture>;
+  private readonly restoredLandmarks: ReturnType<typeof buildRestoredLandmarks>;
   private readonly pond: ReturnType<typeof buildPondAndKoi>;
   private readonly lanterns: ReturnType<typeof buildStoneLanterns>;
   private readonly vegetation: ReturnType<typeof buildVegetation>;
@@ -90,6 +94,8 @@ export class ShrineApp {
 
     // 3. Core Shrine Landmarks (Grand Torii, 14 Senbon Torii, Stairs, Bridge, Enterable Haiden)
     this.arch = buildShrineArchitecture(graphics.app, textures, this.registry, this.spatialHash);
+    // 3b. Restored Original Landmarks (Pagoda, Chozuya, Komainu, Ema, Inari, Teahouse, Village, Waterfall)
+    this.restoredLandmarks = buildRestoredLandmarks(graphics.app, textures, this.registry, this.spatialHash);
     onProgress?.(65);
 
     // 4. Stone Lanterns + 4-Light Dynamic Pool
@@ -232,6 +238,7 @@ export class ShrineApp {
       },
       getOrigin: () => this.streamingEngine.getOrigin(),
       getWorldBounds: () => this.streamingEngine.getPlanner().getBounds(),
+      getBiomeAt: (wx: number, wz: number) => sampleBiome(wx, wz, getTerrainHeight(wx, wz)),
       getStreamingStats: () => this.streamingEngine.getStats(),
       getDiagnostics: () =>
         this.diagnostics.getSnapshot(
@@ -475,7 +482,7 @@ export class ShrineApp {
     const camVel = this.player.getVelocity();
 
     // Advance 128 m chunk streaming, predictive worker dispatch, and floating-origin rebasing
-    const originShifted = this.streamingEngine.update(camPos.x, camPos.z, camVel.x, camVel.z);
+    const originShifted = this.streamingEngine.update(camPos.x, camPos.z, camVel.x, camVel.z, this.elapsedTime);
     if (originShifted) {
       const origin = this.streamingEngine.getOrigin();
       this.player.setOriginOffset(origin.x, origin.z);
@@ -487,6 +494,7 @@ export class ShrineApp {
     this.graphics.setBloomStrength(atmoState.bloomIntensity);
 
     this.arch.update(dt, camPos, atmoState.shrineGlow, () => this.audio.playDoorSlide());
+    this.restoredLandmarks.update(this.elapsedTime);
     this.lanterns.update(this.elapsedTime, atmoState.lanternMultiplier, camPos);
     this.pond.update(this.elapsedTime);
     this.vegetation.update(this.elapsedTime, dt);
