@@ -3,6 +3,7 @@ import { CameraMode, GraphicsApi, QualityPreset, TimeOfDay, ViewpointId, WorldAr
 import { GraphicsEngine } from '../graphics/GraphicsEngine';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
 import { DiagnosticsTracker } from '../graphics/Diagnostics';
+import { updateGlobalWindUniform } from '../graphics/WindMaterial';
 import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
 import { AtmosphereSystem } from './Atmosphere';
 import { clearWalkableZones } from '../world/TerrainMath';
@@ -22,6 +23,7 @@ import { PlayerController } from '../controls/PlayerController';
 import { MobileJoystick } from '../controls/MobileJoystick';
 import { AmbientAudio } from '../audio/AmbientAudio';
 import { HUDController } from '../ui/HUD';
+import { WorldMapController } from '../ui/WorldMap';
 
 /**
  * PlayCanvas Foundation Application Orchestrator for Kiri-no-Mori Shrine.
@@ -47,9 +49,11 @@ export class ShrineApp {
   private readonly player: PlayerController;
   private readonly audio: AmbientAudio;
   private readonly hud: HUDController;
+  private readonly worldMap: WorldMapController;
   private mobileJoystick: MobileJoystick | null = null;
 
   private readonly appContainer: HTMLElement;
+  private readonly underwaterOverlayEl = document.getElementById('underwater-overlay');
   private readonly doorPromptEl = document.getElementById('door-prompt');
   private readonly doorPromptLabelEl = document.getElementById('door-prompt-label');
   private readonly locJpEl = document.getElementById('loc-jp');
@@ -167,8 +171,20 @@ export class ShrineApp {
       onDiagnosticsToggle: () => this.diagnostics.toggle(),
       onAudioToggle: () => this.audio.toggle(),
       onDoorToggle: () => this.arch.door.toggle(() => this.audio.playDoorSlide()),
+      onMapToggle: () => this.worldMap.toggle(),
     });
     this.hud.setPointerLocked(false);
+
+    this.worldMap = new WorldMapController({
+      onFastTravelRegion: (regionId) => this.visitRegion(regionId),
+      onFastTravelCoords: (wx, wz) => {
+        this.player.teleportWorld(wx, wz);
+        const pos = this.player.getPosition();
+        this.streamingEngine.update(pos.x, pos.z, 0, 0, this.elapsedTime);
+        const origin = this.streamingEngine.getOrigin();
+        this.player.setOriginOffset(origin.x, origin.z);
+      },
+    });
 
     this.doorPromptEl?.addEventListener('click', this.onDoorPromptClick);
     this.initMobileControls();
@@ -234,15 +250,14 @@ export class ShrineApp {
         const origin = this.streamingEngine.getOrigin();
         this.player.setOriginOffset(origin.x, origin.z);
       },
-      visitRegion: (regionId: RegionId) => {
-        const vp = REGIONAL_VIEWPOINTS[regionId];
-        if (!vp) return;
-        this.player.snapCamera(vp.position, vp.lookAt, 'walk');
-        this.streamingEngine.update(vp.position.x, vp.position.z, 0, 0, this.elapsedTime);
-        const origin = this.streamingEngine.getOrigin();
-        this.player.setOriginOffset(origin.x, origin.z);
-        this.hud.setActiveMode('walk');
-      },
+      visitRegion: (regionId: RegionId) => this.visitRegion(regionId),
+      jump: () => this.player.jump(),
+      isGrounded: () => this.player.isGrounded(),
+      isSwimming: () => this.player.isSwimming(),
+      isUnderwater: () => this.player.isUnderwater(),
+      setMapVisible: (v: boolean) => this.worldMap.setVisible(v),
+      setMapZoom: (z: number) => this.worldMap.setZoom(z),
+      getMapZoom: () => this.worldMap.getZoom(),
       getWalkHeightAt: (wx: number, wz: number) => getWalkHeight(wx, wz),
       resolveCollisionAt: (wx: number, wz: number) => this.spatialHash.resolveHorizontal(wx, wz, 0.45),
       getRegionalViewpoints: () => REGIONAL_VIEWPOINTS,
@@ -361,6 +376,16 @@ export class ShrineApp {
     return new ShrineApp(canvas, graphics, isMobile, onProgress);
   }
 
+  private visitRegion(regionId: RegionId): void {
+    const vp = REGIONAL_VIEWPOINTS[regionId];
+    if (!vp) return;
+    this.player.snapCamera(vp.position, vp.lookAt, 'walk');
+    this.streamingEngine.update(vp.position.x, vp.position.z, 0, 0, this.elapsedTime);
+    const origin = this.streamingEngine.getOrigin();
+    this.player.setOriginOffset(origin.x, origin.z);
+    this.hud.setActiveMode('walk');
+  }
+
   private setQuality(q: QualityPreset): void {
     this.graphics.setQuality(q);
     this.atmosphere.setQuality(q);
@@ -378,11 +403,28 @@ export class ShrineApp {
     }
 
     const flyBtn = document.getElementById('btn-mobile-fly');
+    const jumpBtn = document.getElementById('btn-mobile-jump');
+    const mapBtn = document.getElementById('btn-mobile-map');
     const upBtn = document.getElementById('btn-fly-up');
     const downBtn = document.getElementById('btn-fly-down');
     flyBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.player.toggleMode();
+    });
+    mapBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.worldMap.toggle();
+    });
+    jumpBtn?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.player.jump();
+      if (this.player.isSwimming()) this.player.setVirtualUp(1);
+    }, { passive: false });
+    jumpBtn?.addEventListener('touchend', () => this.player.setVirtualUp(0), { passive: true });
+    jumpBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.player.jump();
     });
     const bindAlt = (btn: HTMLElement | null, val: number) => {
       if (!btn) return;
@@ -525,6 +567,14 @@ export class ShrineApp {
       for (const mi of this.coreStaticBatchMis) mi.visible = nearCore;
     }
 
+    // Underwater visual tint & atmospheric underwater fog
+    const isUw = this.player.isUnderwater();
+    this.atmosphere.setUnderwater(isUw);
+    this.underwaterOverlayEl?.classList.toggle('hidden', !isUw);
+
+    // Update GPU vertex-displacement wind clock once per frame
+    updateGlobalWindUniform(this.graphics.device, this.elapsedTime);
+
     const localCamPos = this.player.getLocalPosition();
     this.atmosphere.update(dt, localCamPos);
     const atmoState = this.atmosphere.getCurrentState();
@@ -539,6 +589,9 @@ export class ShrineApp {
 
     this.updateDoorPrompt();
     this.updateLocationBadge();
+    if (this.worldMap.isVisible()) {
+      this.worldMap.render(camPos, this.player.getYaw());
+    }
 
     this.graphics.app.update(dt);
     this.graphics.app.render();

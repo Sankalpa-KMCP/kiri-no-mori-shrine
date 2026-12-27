@@ -288,8 +288,8 @@ export const REGIONAL_VIEWPOINTS: Record<RegionId, RegionalViewpoint> = {
     regionId: 'lake_kagami',
     labelJp: '鏡湖・水の宮',
     labelEn: 'Lake Kagami Floating Torii',
-    position: { x: -612, y: 9.8, z: 2116 },
-    lookAt: { x: -572, y: 9.2, z: 2100 },
+    position: { x: -548, y: 6.66, z: 2100 },
+    lookAt: { x: -512, y: 9.8, z: 2100 },
     hiddenLandmark: { name: 'Submerged Stone Torii Cove', x: -608, z: 2142 },
   },
   shio_no_ura: {

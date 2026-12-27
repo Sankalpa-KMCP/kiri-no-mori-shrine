@@ -320,16 +320,16 @@ export class StreamedDistrictManager {
       root.addChild(shrine);
 
       const waterRelY = LAKE_WATER_LEVEL - def.terraceY;
-      // Giant Floating Vermilion Grand Torii standing in Lake Kagami
-      addCyl(root, m.vermilion, [72, waterRelY + 4.8, -5.2], [0.78, 12.0, 0.78]);
-      addCyl(root, m.vermilion, [72, waterRelY + 4.8, 5.2], [0.78, 12.0, 0.78]);
-      addBox(root, m.vermilion, [72, waterRelY + 10.8, 0], [0.95, 0.72, 15.2]);
-      addBox(root, m.vermilion, [72, waterRelY + 8.8, 0], [0.65, 0.48, 13.0]);
+      // Giant Floating Vermilion Grand Torii standing in open Lake Kagami waters (+128 m east of island center)
+      addCyl(root, m.vermilion, [128, waterRelY + 4.8, -5.2], [0.78, 12.0, 0.78]);
+      addCyl(root, m.vermilion, [128, waterRelY + 4.8, 5.2], [0.78, 12.0, 0.78]);
+      addBox(root, m.vermilion, [128, waterRelY + 10.8, 0], [0.95, 0.72, 15.2]);
+      addBox(root, m.vermilion, [128, waterRelY + 8.8, 0], [0.65, 0.48, 13.0]);
 
-      // Walkable wooden landing pier & moored traditional Wasen fishing boats
-      addBox(root, m.cedar, [44, waterRelY + 0.55, 0], [26, 0.35, 3.8]);
+      // Walkable wooden landing pier extending into open lake waters (+76..+106 m) & moored boat
+      addBox(root, m.cedar, [91, waterRelY + 0.55, 0], [32, 0.35, 4.0]);
       const boat1 = createTraditionalBoat(m, 'LakeBoat_1');
-      boat1.setLocalPosition(48, waterRelY + 0.05, 5.2);
+      boat1.setLocalPosition(100, waterRelY + 0.05, 5.4);
       boat1.setLocalEulerAngles(0, 78, 0);
       root.addChild(boat1);
 
@@ -486,13 +486,13 @@ export class StreamedDistrictManager {
       this.registerEnterablePhysics(key, cx, cy, cz, 11.4, 7.6);
     } else if (def.kind === 'floating_torii') {
       this.registerEnterablePhysics(key, cx, cy, cz, 9.2, 6.8);
-      // Walkable wooden landing pier over Lake Kagami
+      // Walkable wooden landing pier over open Lake Kagami waters
       registerWalkableZone(
         {
-          minX: cx + 31,
-          maxX: cx + 57,
-          minZ: cz - 2.0,
-          maxZ: cz + 2.0,
+          minX: cx + 75,
+          maxX: cx + 107,
+          minZ: cz - 2.2,
+          maxZ: cz + 2.2,
           getY: () => LAKE_WATER_LEVEL + 0.74,
           surface: 'wood',
         },

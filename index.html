@@ -120,8 +120,14 @@
         </section>
 
         <footer class="hud-footer">
+          <div style="margin-bottom:8px;">
+            <button id="btn-open-map" class="map-open-btn" style="width:100%;">🗺 World Map &amp; Fast Travel (<kbd>G</kbd>)</button>
+          </div>
           <div class="key-hints">
             <span><kbd>WASD</kbd> Move</span>
+            <span><kbd>Space</kbd> Jump/Swim</span>
+            <span><kbd>Ctrl</kbd> Dive</span>
+            <span><kbd>G</kbd> Map</span>
             <span><kbd>E</kbd> Door</span>
             <span><kbd>F</kbd> Fly</span>
             <span><kbd>1–5</kbd> Views</span>
@@ -156,12 +162,40 @@
         </div>
       </div>
 
-      <!-- Mobile quick flight / altitude buttons -->
+      <!-- Underwater visual tint & caustic vignette overlay -->
+      <div id="underwater-overlay" class="hidden" aria-hidden="true"></div>
+
+      <!-- Interactive Zoomable 64 km² World Map & Fast Travel Overlay -->
+      <div id="world-map-overlay" class="hidden" role="dialog" aria-label="World Map">
+        <div class="world-map-card">
+          <div class="world-map-header">
+            <div>
+              <strong>霧の森 · Seven-Region World Map (64 km²)</strong>
+              <span class="map-sub">Click a landmark pin or any location to fast travel · Drag to pan · Scroll to zoom</span>
+            </div>
+            <div class="world-map-controls">
+              <button id="btn-map-zoom-out" title="Zoom Out">−</button>
+              <span id="map-zoom-label">1.0×</span>
+              <button id="btn-map-zoom-in" title="Zoom In">+</button>
+              <button id="btn-map-reset" title="Reset View">Reset</button>
+              <button id="btn-map-close" title="Close Map (G)">✕</button>
+            </div>
+          </div>
+          <div class="world-map-body">
+            <canvas id="world-map-canvas" width="512" height="512"></canvas>
+            <div id="map-region-list" class="map-region-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile quick flight / jump / map buttons -->
       <div id="mobile-actions" aria-label="Quick Actions">
         <div id="mobile-fly-alt" class="hidden">
           <button id="btn-fly-up" aria-label="Ascend">▲</button>
           <button id="btn-fly-down" aria-label="Descend">▼</button>
         </div>
+        <button id="btn-mobile-map" aria-label="Open World Map">Map</button>
+        <button id="btn-mobile-jump" aria-label="Jump or Swim Up">Jump</button>
         <button id="btn-mobile-fly" aria-label="Toggle Free-Fly">Fly</button>
       </div>
     </div>
