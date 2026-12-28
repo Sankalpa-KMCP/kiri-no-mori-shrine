@@ -198,6 +198,7 @@ export class WorldStreamingEngine {
   private readonly activeSlots = new Map<string, ChunkSlot>();
   private readonly pendingRequests = new Map<string, number>();
   private readonly queuedSpecs = new Map<string, WorldCellSpec>();
+  private readonly completedQueue: ChunkGenResult[] = [];
 
   private worker: Worker | null = null;
   private nextReqId = 1;
@@ -520,7 +521,7 @@ export class WorldStreamingEngine {
       try {
         this.worker = new Worker(new URL('./ChunkWorker.ts', import.meta.url), { type: 'module' });
         this.worker.onmessage = (e: MessageEvent<ChunkGenResult>) => {
-          if (!this.disposed) this.applyWorkerResult(e.data);
+          if (!this.disposed) this.completedQueue.push(e.data);
         };
         this.worker.onerror = (err) => {
           console.warn('ChunkWorker error, falling back to synchronous generation:', err.message);
@@ -641,6 +642,16 @@ export class WorldStreamingEngine {
       this.regionalPuddleEnt.setLocalPosition(camWorldX, getTerrainHeight(camWorldX, camWorldZ) + 0.04, camWorldZ);
       this.regionalPuddleMat.normalMapOffset.x = elapsedTime * 0.08;
       this.regionalPuddleMat.normalMapOffset.y = elapsedTime * 0.06;
+    }
+
+    // 0. Drain at most 2 completed worker chunks per frame to prevent GPU upload frame spikes
+    let applied = 0;
+    while (applied < 2 && this.completedQueue.length > 0) {
+      const nextRes = this.completedQueue.shift();
+      if (nextRes) {
+        this.applyWorkerResult(nextRes);
+        applied++;
+      }
     }
 
     // 1. Unmount cells leaving the active window or changing LOD

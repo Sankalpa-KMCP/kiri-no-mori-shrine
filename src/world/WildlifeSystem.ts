@@ -60,6 +60,7 @@ interface InsectAgent {
   ox: number;
   oy: number;
   oz: number;
+  cachedGroundY: number;
   phase: number;
   speed: number;
 }
@@ -111,6 +112,7 @@ export class WildlifeSystem {
 
   private readonly observed = new Set<WildlifeSpecies>();
   private readonly rand = mulberry32(99173);
+  private readonly newlyObservedBuf: WildlifeSpecies[] = [];
   private frameCounter = 0;
 
   private readonly tmpMat = new pc.Mat4();
@@ -260,6 +262,7 @@ export class WildlifeSystem {
         ox: (this.rand() - 0.5) * 36,
         oy: 0.9 + this.rand() * 3.2,
         oz: (this.rand() - 0.5) * 36,
+        cachedGroundY: 0,
         phase: this.rand() * Math.PI * 2,
         speed: 0.7 + this.rand() * 0.8,
       });
@@ -377,11 +380,11 @@ export class WildlifeSystem {
   ): WildlifeSpecies[] {
     const cDt = clamp(dt, 0, 0.05);
     this.frameCounter++;
-    const newlyObserved: WildlifeSpecies[] = [];
+    this.newlyObservedBuf.length = 0;
     const observe = (sp: WildlifeSpecies) => {
       if (!this.observed.has(sp)) {
         this.observed.add(sp);
-        newlyObserved.push(sp);
+        this.newlyObservedBuf.push(sp);
       }
     };
 
@@ -458,50 +461,62 @@ export class WildlifeSystem {
       }
     }
 
-    // 2. Flocking Birds (1 GPU instanced draw call; shelters/lowers during storms)
+    // 2. Flocking Birds (1 GPU instanced draw call; 30 Hz staggered upload, 1 terrain sample/frame)
     const birdHidden = weather === 'storm';
     this.birdEnt.enabled = !birdHidden;
     if (!birdHidden) {
       observe('bird');
-      for (let i = 0; i < this.birds.length; i++) {
-        const b = this.birds[i];
-        b.angle += b.speed * cDt;
-        const bx = camWorldPos.x + Math.cos(b.angle) * b.radius;
-        const bz = camWorldPos.z + Math.sin(b.angle) * b.radius;
-        const by = Math.max(camWorldPos.y + 8, getWalkHeight(bx, bz) + b.heightOff) + Math.sin(elapsedTime * 2.2 + b.wingPhase) * 1.4;
-        const yawDeg = ((-b.angle) * 180) / Math.PI;
-        const flap = 1.0 + Math.sin(elapsedTime * 12 + b.wingPhase) * 0.35;
-        this.tmpPos.set(bx, by, bz);
-        this.tmpRot.setFromEulerAngles(90, yawDeg, 0);
-        this.tmpScl.set(1.8 * flap, 1.0, 0.35);
-        this.tmpMat.setTRS(this.tmpPos, this.tmpRot, this.tmpScl);
-        this.birdData.set(this.tmpMat.data, i * 16);
+      const birdStepDt = cDt * 2;
+      if (this.frameCounter % 2 === 0 || this.frameCounter <= 2) {
+        const baseBirdY = Math.max(camWorldPos.y + 8, getWalkHeight(camWorldPos.x, camWorldPos.z) + 12);
+        for (let i = 0; i < this.birds.length; i++) {
+          const b = this.birds[i];
+          b.angle += b.speed * birdStepDt;
+          const bx = camWorldPos.x + Math.cos(b.angle) * b.radius;
+          const bz = camWorldPos.z + Math.sin(b.angle) * b.radius;
+          const by = baseBirdY + (b.heightOff - 12) + Math.sin(elapsedTime * 2.2 + b.wingPhase) * 1.4;
+          const yawDeg = ((-b.angle) * 180) / Math.PI;
+          const flap = 1.0 + Math.sin(elapsedTime * 12 + b.wingPhase) * 0.35;
+          this.tmpPos.set(bx, by, bz);
+          this.tmpRot.setFromEulerAngles(90, yawDeg, 0);
+          this.tmpScl.set(1.8 * flap, 1.0, 0.35);
+          this.tmpMat.setTRS(this.tmpPos, this.tmpRot, this.tmpScl);
+          this.birdData.set(this.tmpMat.data, i * 16);
+        }
+        const locked = new Float32Array(this.birdVb.lock() as ArrayBuffer);
+        locked.set(this.birdData);
+        this.birdVb.unlock();
       }
-      const locked = new Float32Array(this.birdVb.lock() as ArrayBuffer);
-      locked.set(this.birdData);
-      this.birdVb.unlock();
     }
 
-    // 3. Fish Schools (near Lake Kagami, Shio-no-Ura Harbor, or any active water)
-    const nearWater = getWaterSurfaceAt(camWorldPos.x, camWorldPos.z);
+    // 3. Fish Schools (distance-culled when > 260 m from Lake Kagami & Harbor; 30 Hz upload)
+    const distLake = Math.hypot(camWorldPos.x - (-540), camWorldPos.z - 2100);
+    const distHarbor = Math.hypot(camWorldPos.x - 1350, camWorldPos.z - 2910);
+    const nearFishSchools = distLake < 260 || distHarbor < 260;
+    const nearWater = nearFishSchools ? getWaterSurfaceAt(camWorldPos.x, camWorldPos.z) : null;
     if (nearWater !== null) observe('fish');
-    for (let i = 0; i < this.fish.length; i++) {
-      const f = this.fish[i];
-      f.angle += f.speed * cDt;
-      const fx = f.cx + Math.cos(f.angle) * f.radius;
-      const fz = f.cz + Math.sin(f.angle) * f.radius;
-      const wY = getWaterSurfaceAt(fx, fz) ?? (i < 20 ? 4.2 : 0.0);
-      this.tmpPos.set(fx, wY - f.depthOff, fz);
-      this.tmpRot.setFromEulerAngles(0, (-f.angle * 180) / Math.PI, 0);
-      this.tmpScl.set(0.75, 0.7, 2.2);
-      this.tmpMat.setTRS(this.tmpPos, this.tmpRot, this.tmpScl);
-      this.fishData.set(this.tmpMat.data, i * 16);
+    this.fishEnt.enabled = nearFishSchools;
+    if (nearFishSchools && (this.frameCounter % 2 === 1 || this.frameCounter <= 2)) {
+      const fishStepDt = cDt * 2;
+      for (let i = 0; i < this.fish.length; i++) {
+        const f = this.fish[i];
+        f.angle += f.speed * fishStepDt;
+        const fx = f.cx + Math.cos(f.angle) * f.radius;
+        const fz = f.cz + Math.sin(f.angle) * f.radius;
+        const wY = i < 20 ? 4.2 : 0.0;
+        this.tmpPos.set(fx, wY - f.depthOff, fz);
+        this.tmpRot.setFromEulerAngles(0, (-f.angle * 180) / Math.PI, 0);
+        this.tmpScl.set(0.75, 0.7, 2.2);
+        this.tmpMat.setTRS(this.tmpPos, this.tmpRot, this.tmpScl);
+        this.fishData.set(this.tmpMat.data, i * 16);
+      }
+      const fLock = new Float32Array(this.fishVb.lock() as ArrayBuffer);
+      fLock.set(this.fishData);
+      this.fishVb.unlock();
     }
-    const fLock = new Float32Array(this.fishVb.lock() as ArrayBuffer);
-    fLock.set(this.fishData);
-    this.fishVb.unlock();
 
     // 4. Butterflies (Spring/Summer Day) & Glowing Fireflies (Twilight/Night)
+    // Staggered terrain height refresh + 30 Hz GPU upload cuts terrain samples by ~87%
     const nextInsect = resolveActiveInsectMode(season, weather, timeHours);
     if (nextInsect !== this.activeInsectMode) {
       this.activeInsectMode = nextInsect;
@@ -520,23 +535,29 @@ export class WildlifeSystem {
     this.insectEnt.enabled = nextInsect !== 'none';
     if (nextInsect !== 'none') {
       observe(nextInsect);
-      for (let i = 0; i < this.insects.length; i++) {
-        const ins = this.insects[i];
-        const ix = camWorldPos.x + ins.ox + Math.sin(elapsedTime * ins.speed + ins.phase) * 2.2;
-        const iz = camWorldPos.z + ins.oz + Math.cos(elapsedTime * ins.speed * 0.8 + ins.phase) * 2.2;
-        const iy = getWalkHeight(ix, iz) + ins.oy + Math.sin(elapsedTime * 2.4 + ins.phase) * 0.45;
-        const pulse = nextInsect === 'firefly' ? 0.55 + 0.55 * Math.sin(elapsedTime * 4.5 + ins.phase) : 1.0;
-        this.tmpPos.set(ix, iy, iz);
-        this.tmpRot.setFromEulerAngles(elapsedTime * 120 + i * 21, elapsedTime * 80 + i * 17, 0);
-        this.tmpScl.set(pulse, pulse, pulse);
-        this.tmpMat.setTRS(this.tmpPos, this.tmpRot, this.tmpScl);
-        this.insectData.set(this.tmpMat.data, i * 16);
+      if (this.frameCounter % 2 === 1 || this.frameCounter <= 2) {
+        const bucket = (this.frameCounter >> 1) & 7;
+        for (let i = 0; i < this.insects.length; i++) {
+          const ins = this.insects[i];
+          const ix = camWorldPos.x + ins.ox + Math.sin(elapsedTime * ins.speed + ins.phase) * 2.2;
+          const iz = camWorldPos.z + ins.oz + Math.cos(elapsedTime * ins.speed * 0.8 + ins.phase) * 2.2;
+          if ((i & 7) === bucket || this.frameCounter <= 2) {
+            ins.cachedGroundY = getWalkHeight(ix, iz);
+          }
+          const iy = ins.cachedGroundY + ins.oy + Math.sin(elapsedTime * 2.4 + ins.phase) * 0.45;
+          const pulse = nextInsect === 'firefly' ? 0.55 + 0.55 * Math.sin(elapsedTime * 4.5 + ins.phase) : 1.0;
+          this.tmpPos.set(ix, iy, iz);
+          this.tmpRot.setFromEulerAngles(elapsedTime * 120 + i * 21, elapsedTime * 80 + i * 17, 0);
+          this.tmpScl.set(pulse, pulse, pulse);
+          this.tmpMat.setTRS(this.tmpPos, this.tmpRot, this.tmpScl);
+          this.insectData.set(this.tmpMat.data, i * 16);
+        }
+        const iLock = new Float32Array(this.insectVb.lock() as ArrayBuffer);
+        iLock.set(this.insectData);
+        this.insectVb.unlock();
       }
-      const iLock = new Float32Array(this.insectVb.lock() as ArrayBuffer);
-      iLock.set(this.insectData);
-      this.insectVb.unlock();
     }
 
-    return newlyObserved;
+    return this.newlyObservedBuf;
   }
 }
