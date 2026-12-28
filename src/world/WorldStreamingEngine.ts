@@ -2,6 +2,7 @@ import * as pc from 'playcanvas';
 import { SeasonType, StreamingStatsSnapshot, WorldAreaKm2, WorldCellSpec } from '../types';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
 import { applyVertexWind } from '../graphics/WindMaterial';
+import { applyMultilayerTerrainShader, updateTerrainShaderWeather } from '../graphics/TerrainPbrShader';
 import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
 import { SpatialHashGrid } from './SpatialHash';
 import { WorldStreamingPlanner, createStreamingConfig } from './StreamingPlanner';
@@ -239,15 +240,33 @@ export class WorldStreamingEngine {
     const terrainMat = registry.trackMaterial(new pc.StandardMaterial());
     terrainMat.diffuse = new pc.Color(1, 1, 1);
     terrainMat.diffuseVertexColor = true;
-    terrainMat.diffuseMap = textures.mossyGranite.map;
+    terrainMat.diffuseMap = textures.forestGround.map;
+    terrainMat.normalMap = textures.forestGround.normalMap;
+    terrainMat.bumpiness = 0.6;
+    terrainMat.aoMap = textures.forestGround.roughnessMap;
+    terrainMat.aoMapChannel = 'r';
+    terrainMat.glossMap = textures.forestGround.roughnessMap;
+    terrainMat.glossMapChannel = 'g';
+    terrainMat.glossInvert = true;
     terrainMat.diffuseMapTiling = new pc.Vec2(1, 1);
-    terrainMat.gloss = 0.08;
-    terrainMat.update();
+    terrainMat.gloss = 0.88;
+    applyMultilayerTerrainShader(terrainMat, this.device, {
+      soil: textures.forestGround.map,
+      mossRock: textures.mossyGranite.map,
+      cliff: textures.cliffRock.map,
+      sand: textures.coastSand.map,
+    });
     this.terrainMat = terrainMat;
 
     const cedarBarkMat = registry.trackMaterial(new pc.StandardMaterial());
     cedarBarkMat.diffuseMap = textures.cedarBark.map;
-    cedarBarkMat.gloss = 0.1;
+    cedarBarkMat.normalMap = textures.cedarBark.normalMap;
+    cedarBarkMat.aoMap = textures.cedarBark.roughnessMap;
+    cedarBarkMat.aoMapChannel = 'r';
+    cedarBarkMat.glossMap = textures.cedarBark.roughnessMap;
+    cedarBarkMat.glossMapChannel = 'g';
+    cedarBarkMat.glossInvert = true;
+    cedarBarkMat.gloss = 0.72;
     cedarBarkMat.update();
 
     const cedarCanopyMat = registry.trackMaterial(new pc.StandardMaterial());
@@ -576,13 +595,14 @@ export class WorldStreamingEngine {
     this.lastEnvSnow = snowAcc;
 
     // Wet surface glossiness & winter snow accumulation tint on streamed terrain
-    this.terrainMat.gloss = 0.08 + wetness * 0.72 + snowAcc * 0.14;
+    updateTerrainShaderWeather(this.terrainMat, this.device, wetness, snowAcc);
+    this.terrainMat.gloss = 0.16 + wetness * 0.62 + snowAcc * 0.12;
     this.terrainMat.diffuse.set(
-      1.0 + snowAcc * 0.65,
-      1.0 + snowAcc * 0.68,
-      1.0 + snowAcc * 0.76
+      1.0 + snowAcc * 0.35,
+      1.0 + snowAcc * 0.38,
+      1.0 + snowAcc * 0.44
     );
-    this.terrainMat.emissive.set(snowAcc * 0.26, snowAcc * 0.28, snowAcc * 0.32);
+    this.terrainMat.emissive.set(snowAcc * 0.16, snowAcc * 0.18, snowAcc * 0.22);
     this.terrainMat.update();
 
     // Seasonal streamed foliage palettes (swap dedicated white-pink Sakura map in Spring)

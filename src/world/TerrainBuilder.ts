@@ -1,5 +1,6 @@
 import * as pc from 'playcanvas';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
+import { applyMultilayerTerrainShader, updateTerrainShaderWeather } from '../graphics/TerrainPbrShader';
 import { ProceduralTextureLibrary } from '../textures/ProceduralTextures';
 import {
   CORE_WORLD_SIZE,
@@ -124,14 +125,22 @@ export function buildCoreTerrain(
   const terrainMat = registry.trackMaterial(new pc.StandardMaterial());
   terrainMat.diffuseMap = textures.forestGround.map;
   terrainMat.normalMap = textures.forestGround.normalMap;
-  terrainMat.bumpiness = 0.35;
+  terrainMat.bumpiness = 0.65;
+  terrainMat.aoMap = textures.forestGround.roughnessMap;
+  terrainMat.aoMapChannel = 'r';
   terrainMat.glossMap = textures.forestGround.roughnessMap;
+  terrainMat.glossMapChannel = 'g';
   terrainMat.glossInvert = true;
   terrainMat.gloss = 0.92;
   terrainMat.useMetalness = true;
   terrainMat.metalness = 0.01;
   terrainMat.diffuseVertexColor = true;
-  terrainMat.update();
+  applyMultilayerTerrainShader(terrainMat, device, {
+    soil: textures.forestGround.map,
+    mossRock: textures.mossyGranite.map,
+    cliff: textures.cliffRock.map,
+    sand: textures.coastSand.map,
+  });
 
   const tEnt = new pc.Entity('MountainTerrain');
   tEnt.addComponent('render', {
@@ -141,16 +150,104 @@ export function buildCoreTerrain(
   });
   app.root.addChild(tEnt);
 
-  // 2. Courtyard raked gravel disc
+  // 1b. Natural ground clutter: GPU-instanced mossy pebbles/stones & exposed cedar roots (2 draw calls total, no shadow overhead)
+  const instFmt = pc.VertexFormat.getDefaultInstancingFormat(device);
+  const clutterRockMat = registry.trackMaterial(new pc.StandardMaterial());
+  clutterRockMat.diffuseMap = textures.mossyGranite.map;
+  clutterRockMat.normalMap = textures.mossyGranite.normalMap;
+  clutterRockMat.aoMap = textures.mossyGranite.roughnessMap;
+  clutterRockMat.aoMapChannel = 'r';
+  clutterRockMat.glossMap = textures.mossyGranite.roughnessMap;
+  clutterRockMat.glossMapChannel = 'g';
+  clutterRockMat.glossInvert = true;
+  clutterRockMat.gloss = 0.85;
+  clutterRockMat.update();
+
+  const rockCount = 120;
+  const rockData = new Float32Array(rockCount * 16);
+  const m4 = new pc.Mat4();
+  const p3 = new pc.Vec3();
+  const q4 = new pc.Quat();
+  const s3 = new pc.Vec3();
+  for (let i = 0; i < rockCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const rx = side * (3.6 + ((i * 37) % 100) * 0.42);
+    const rz = -42 + ((i * 53) % 110);
+    const ry = getTerrainHeight(rx, rz);
+    const sx = 0.28 + ((i * 17) % 10) * 0.07;
+    const sy = 0.16 + ((i * 13) % 8) * 0.04;
+    const sz = 0.25 + ((i * 23) % 10) * 0.06;
+    p3.set(rx, ry + sy * 0.25, rz);
+    q4.setFromEulerAngles(((i * 19) % 24) - 12, (i * 47) % 360, ((i * 11) % 20) - 10);
+    s3.set(sx, sy, sz);
+    m4.setTRS(p3, q4, s3);
+    rockData.set(m4.data, i * 16);
+  }
+  const rockMesh = registry.trackMesh(
+    pc.Mesh.fromGeometry(device, new pc.SphereGeometry({ radius: 0.5, latitudeBands: 6, longitudeBands: 8 }))
+  );
+  const rockVb = registry.trackVertexBuffer(
+    new pc.VertexBuffer(device, instFmt, rockCount, { usage: pc.BUFFER_STATIC, data: rockData.buffer as ArrayBuffer })
+  );
+  const rockMi = new pc.MeshInstance(rockMesh, clutterRockMat);
+  rockMi.cull = false;
+  rockMi.setInstancing(rockVb);
+  const rockEnt = new pc.Entity('NaturalRockClutter');
+  rockEnt.addComponent('render', { meshInstances: [rockMi], castShadows: false, receiveShadows: true });
+  app.root.addChild(rockEnt);
+
+  const rootMat = registry.trackMaterial(new pc.StandardMaterial());
+  rootMat.diffuseMap = textures.cedarBark.map;
+  rootMat.normalMap = textures.cedarBark.normalMap;
+  rootMat.aoMap = textures.cedarBark.roughnessMap;
+  rootMat.aoMapChannel = 'r';
+  rootMat.glossMap = textures.cedarBark.roughnessMap;
+  rootMat.glossMapChannel = 'g';
+  rootMat.glossInvert = true;
+  rootMat.gloss = 0.72;
+  rootMat.update();
+
+  const rootCount = 36;
+  const rootData = new Float32Array(rootCount * 16);
+  for (let i = 0; i < rootCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const rx = side * (5.2 + ((i * 29) % 40) * 0.75);
+    const rz = -34 + ((i * 41) % 88);
+    const ry = getTerrainHeight(rx, rz);
+    p3.set(rx, ry + 0.08, rz);
+    q4.setFromEulerAngles(82, (i * 67) % 360, 0);
+    s3.set(0.18 + (i % 3) * 0.05, 1.8 + (i % 4) * 0.55, 0.16);
+    m4.setTRS(p3, q4, s3);
+    rootData.set(m4.data, i * 16);
+  }
+  const rootMesh = registry.trackMesh(
+    pc.Mesh.fromGeometry(device, new pc.CylinderGeometry({ radius: 0.5, height: 1.0, capSegments: 6 }))
+  );
+  const rootVb = registry.trackVertexBuffer(
+    new pc.VertexBuffer(device, instFmt, rootCount, { usage: pc.BUFFER_STATIC, data: rootData.buffer as ArrayBuffer })
+  );
+  const rootMi = new pc.MeshInstance(rootMesh, rootMat);
+  rootMi.cull = false;
+  rootMi.setInstancing(rootVb);
+  const rootEnt = new pc.Entity('NaturalExposedRoots');
+  rootEnt.addComponent('render', { meshInstances: [rootMi], castShadows: false, receiveShadows: true });
+  app.root.addChild(rootEnt);
+
+  // 2. Courtyard raked gravel / stone paver disc
   const gravelMat = registry.trackMaterial(new pc.StandardMaterial());
   gravelMat.diffuseMap = textures.courtyardGravel.map;
   gravelMat.normalMap = textures.courtyardGravel.normalMap;
+  gravelMat.bumpiness = 0.55;
+  gravelMat.aoMap = textures.courtyardGravel.roughnessMap;
+  gravelMat.aoMapChannel = 'r';
   gravelMat.glossMap = textures.courtyardGravel.roughnessMap;
+  gravelMat.glossMapChannel = 'g';
   gravelMat.glossInvert = true;
-  gravelMat.gloss = 0.92;
-  gravelMat.diffuseMapTiling = new pc.Vec2(8, 8);
-  gravelMat.normalMapTiling = new pc.Vec2(8, 8);
-  gravelMat.glossMapTiling = new pc.Vec2(8, 8);
+  gravelMat.gloss = 0.88;
+  gravelMat.diffuseMapTiling = new pc.Vec2(10, 10);
+  gravelMat.normalMapTiling = new pc.Vec2(10, 10);
+  gravelMat.aoMapTiling = new pc.Vec2(10, 10);
+  gravelMat.glossMapTiling = new pc.Vec2(10, 10);
   gravelMat.update();
 
   const gravelPad = new pc.Entity('CourtyardGravelPad');
@@ -193,11 +290,12 @@ export function buildCoreTerrain(
       lastWet = wetness;
       lastSnow = snowAcc;
 
-      // Wet rain glossiness + snow accumulation albedo/emissive blend
+      // Wet rain glossiness + snow accumulation albedo/emissive blend + shader uniforms
+      updateTerrainShaderWeather(terrainMat, device, wetness, snowAcc);
       terrainMat.metalness = 0.01 + wetness * 0.22;
       terrainMat.gloss = 0.35 + wetness * 0.60 + snowAcc * 0.12;
-      terrainMat.diffuse.set(1.0 + snowAcc * 0.7, 1.0 + snowAcc * 0.72, 1.0 + snowAcc * 0.8);
-      terrainMat.emissive.set(snowAcc * 0.28, snowAcc * 0.30, snowAcc * 0.35);
+      terrainMat.diffuse.set(1.0 + snowAcc * 0.35, 1.0 + snowAcc * 0.38, 1.0 + snowAcc * 0.44);
+      terrainMat.emissive.set(snowAcc * 0.16, snowAcc * 0.18, snowAcc * 0.22);
       terrainMat.update();
 
       gravelMat.gloss = 0.35 + wetness * 0.60 + snowAcc * 0.12;

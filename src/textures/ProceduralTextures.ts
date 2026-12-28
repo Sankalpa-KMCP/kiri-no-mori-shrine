@@ -1,6 +1,7 @@
 import * as pc from 'playcanvas';
 import { PBRTextureSet } from '../types';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
+import { initAssetCompression, upgradeTextureFromUrl } from '../graphics/AssetCompression';
 import { clamp, lerp, tileableFbm2D, tileableNoise2D } from '../utils/Noise';
 
 function createCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -73,6 +74,8 @@ function smoothStepLocal(e0: number, e1: number, x: number): number {
 export class ProceduralTextureLibrary {
   readonly mossyGranite: PBRTextureSet;
   readonly darkStone: PBRTextureSet;
+  readonly cliffRock: PBRTextureSet;
+  readonly coastSand: PBRTextureSet;
   readonly vermilionLacquer: PBRTextureSet;
   readonly cedarTimber: PBRTextureSet;
   readonly roofTiles: PBRTextureSet;
@@ -86,15 +89,19 @@ export class ProceduralTextureLibrary {
   readonly cedarBoughMap: pc.Texture;
   readonly bambooLeafMap: pc.Texture;
   readonly shrinePlaqueMap: pc.Texture;
+  private upgradedPbrCount = 0;
 
   constructor(
     private readonly device: pc.GraphicsDevice,
     private readonly registry: ResourceRegistry,
     isMobile: boolean
   ) {
+    initAssetCompression();
     const sz = isMobile ? 256 : 320;
     this.mossyGranite = this.createMossyGranite(sz, 0.42, false);
     this.darkStone = this.createMossyGranite(sz, 0.16, true);
+    this.cliffRock = this.createMossyGranite(sz, 0.08, true);
+    this.coastSand = this.createCourtyardGravel(sz);
     this.vermilionLacquer = this.createVermilionLacquer(sz);
     this.cedarTimber = this.createCedarTimber(sz);
     this.roofTiles = this.createRoofTiles(sz);
@@ -108,6 +115,43 @@ export class ProceduralTextureLibrary {
     this.cedarBoughMap = this.createCedarBoughTexture(256);
     this.bambooLeafMap = this.createBambooLeafTexture(256);
     this.shrinePlaqueMap = this.createShrinePlaqueTexture(256, 384);
+
+    // Asynchronously upgrade all 9 core surface sets in-place with verified Poly Haven CC0 1K photogrammetry PBR maps
+    void this.upgradeWithPhotogrammetryPbr(isMobile ? 512 : 1024);
+  }
+
+  getUpgradedPbrCount(): number {
+    return this.upgradedPbrCount;
+  }
+
+  private async upgradeWithPhotogrammetryPbr(maxRes: number): Promise<void> {
+    const mappings: Array<[PBRTextureSet, string]> = [
+      [this.mossyGranite, 'mossy_rock'],
+      [this.cliffRock, 'rock_face'],
+      [this.forestGround, 'forest_soil'],
+      [this.courtyardGravel, 'stone_pavers'],
+      [this.coastSand, 'coast_sand'],
+      [this.cedarTimber, 'hinoki_timber'],
+      [this.cedarBark, 'cedar_bark'],
+      [this.roofTiles, 'kawara_roof'],
+      [this.darkStone, 'castle_stone'],
+    ];
+
+    const tasks: Array<Promise<void>> = [];
+    for (const [set, prefix] of mappings) {
+      tasks.push(
+        upgradeTextureFromUrl(set.map, `/assets/pbr/${prefix}_diff.jpg`, maxRes).then((ok) => {
+          if (ok) this.upgradedPbrCount++;
+        }),
+        upgradeTextureFromUrl(set.normalMap, `/assets/pbr/${prefix}_nor.jpg`, maxRes).then((ok) => {
+          if (ok) this.upgradedPbrCount++;
+        }),
+        upgradeTextureFromUrl(set.roughnessMap, `/assets/pbr/${prefix}_arm.jpg`, maxRes).then((ok) => {
+          if (ok) this.upgradedPbrCount++;
+        })
+      );
+    }
+    await Promise.all(tasks);
   }
 
   private toTexture(canvas: HTMLCanvasElement, srgb: boolean, repeat = true): pc.Texture {

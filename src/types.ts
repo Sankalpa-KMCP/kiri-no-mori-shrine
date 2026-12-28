@@ -79,6 +79,7 @@ export interface PBRTextureSet {
   map: pc.Texture;
   normalMap: pc.Texture;
   roughnessMap: pc.Texture;
+  aoMap?: pc.Texture;
 }
 
 export interface WorldCellSpec {
