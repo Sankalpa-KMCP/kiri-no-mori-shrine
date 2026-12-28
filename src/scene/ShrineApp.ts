@@ -10,6 +10,7 @@ import {
   WorldAreaKm2,
 } from '../types';
 import { GraphicsEngine } from '../graphics/GraphicsEngine';
+import { getCompressionStatus } from '../graphics/AssetCompression';
 import { GRAPHICS_PRESETS, resolveQualityPreset } from '../graphics/QualityPresets';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
 import { DiagnosticsTracker } from '../graphics/Diagnostics';
@@ -395,6 +396,7 @@ export class ShrineApp {
       getWildlifeStats: () => this.wildlife.getSnapshot(),
       getNpcStats: () => this.npcs.getSnapshot(),
       getLightingStats: () => this.atmosphere.getLightingStats(),
+      getMaterialStats: () => getCompressionStatus(this.isMobileDevice, textures.getUpgradedPbrCount()),
       talkToNpc: (id?: string) => this.handleTalkNpc(id),
       closeNpcDialogue: () => this.closeNpcDialogue(),
       isMobileDevice: () => this.isMobileDevice,

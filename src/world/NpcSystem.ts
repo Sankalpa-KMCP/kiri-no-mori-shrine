@@ -159,12 +159,12 @@ export class NpcSystem {
     trim.setLocalScale(0.50, 0.24, 0.40);
 
     const head = new pc.Entity('Head');
-    head.addComponent('render', { type: 'sphere', material: this.skinMat, castShadows: true });
+    head.addComponent('render', { type: 'sphere', material: this.skinMat, castShadows: false });
     head.setLocalPosition(0, 1.54, 0);
     head.setLocalScale(0.32, 0.34, 0.32);
 
     const hat = new pc.Entity('KasaHat');
-    hat.addComponent('render', { type: 'cone', material: this.hatMat, castShadows: true });
+    hat.addComponent('render', { type: 'cone', material: this.hatMat, castShadows: false });
     hat.setLocalPosition(0, 1.74, 0);
     hat.setLocalScale(0.86, 0.28, 0.86);
     hat.enabled = def.hasHat;

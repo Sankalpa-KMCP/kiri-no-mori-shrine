@@ -285,7 +285,7 @@ export class WildlifeSystem {
     const body = new pc.Entity();
     body.addComponent('render', { type: 'box', material: mat, castShadows: true });
     const head = new pc.Entity();
-    head.addComponent('render', { type: 'box', material: mat, castShadows: true });
+    head.addComponent('render', { type: 'box', material: mat, castShadows: false });
     root.addChild(body);
     root.addChild(head);
 

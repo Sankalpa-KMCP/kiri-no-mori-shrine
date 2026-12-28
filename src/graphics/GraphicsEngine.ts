@@ -154,6 +154,7 @@ export class GraphicsEngine {
   }
 
   setBloomStrength(intensity: number): void {
+    if (Math.abs(intensity - this.bloomIntensity) < 0.0015) return;
     this.bloomIntensity = intensity;
     if (this.cameraFrame && this.bloomEnabled) {
       const cfg = GRAPHICS_PRESETS[this.quality] ?? GRAPHICS_PRESETS.high;
