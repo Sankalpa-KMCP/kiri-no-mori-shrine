@@ -33,7 +33,9 @@ import { TransportKind, TransportSystem } from '../world/TransportSystem';
 import { ExplorationTracker } from '../world/ExplorationTracker';
 import { WildlifeSystem } from '../world/WildlifeSystem';
 import { WILDLIFE_SPECIES_CATALOG } from '../world/WildlifeRules';
+import { NpcSystem } from '../world/NpcSystem';
 import { CustomMapMarker, clearGameState, loadGameState, saveGameState } from '../utils/SaveSystem';
+import { detectCurrentDeviceIsMobile } from '../utils/Device';
 import { PlayerController } from '../controls/PlayerController';
 import { MobileJoystick } from '../controls/MobileJoystick';
 import { AmbientAudio } from '../audio/AmbientAudio';
@@ -58,6 +60,8 @@ export class ShrineApp {
   private readonly transport: TransportSystem;
   private readonly exploration: ExplorationTracker;
   private readonly wildlife: WildlifeSystem;
+  private readonly npcs: NpcSystem;
+  private readonly isMobileDevice: boolean;
   private readonly travelerAvatar: pc.Entity;
   private readonly atmosphere: AtmosphereSystem;
   private readonly weather: WeatherSystem;
@@ -82,6 +86,12 @@ export class ShrineApp {
   private readonly explorationProgressEl = document.getElementById('exploration-progress');
   private readonly transportPromptEl = document.getElementById('transport-prompt');
   private readonly transportPromptLabelEl = document.getElementById('transport-prompt-label');
+  private readonly npcPromptEl = document.getElementById('npc-prompt');
+  private readonly npcPromptLabelEl = document.getElementById('npc-prompt-label');
+  private readonly npcDialogueBoxEl = document.getElementById('npc-dialogue-box');
+  private readonly npcDialogueNameEl = document.getElementById('npc-dialogue-name');
+  private readonly npcDialogueMetaEl = document.getElementById('npc-dialogue-meta');
+  private readonly npcDialogueTextEl = document.getElementById('npc-dialogue-text');
   private readonly mobileRideBtn = document.getElementById('btn-mobile-ride');
   private readonly mobileDiveBtn = document.getElementById('btn-mobile-dive');
   private lastMinimapUpdateMs = 0;
@@ -107,6 +117,7 @@ export class ShrineApp {
     onProgress?: (pct: number) => void
   ) {
     this.graphics = graphics;
+    this.isMobileDevice = isMobile;
     this.registry = new ResourceRegistry();
     this.diagnostics = new DiagnosticsTracker();
     this.spatialHash = new SpatialHashGrid(16);
@@ -183,6 +194,14 @@ export class ShrineApp {
       isMobile,
       saved?.observedWildlife ?? []
     );
+    this.npcs = new NpcSystem(
+      graphics.app,
+      this.worldRoot,
+      this.registry,
+      this.spatialHash,
+      isMobile,
+      saved?.metNpcIds ?? []
+    );
     this.travelerAvatar = this.createTravelerAvatar(this.registry);
     this.worldRoot.addChild(this.travelerAvatar);
     this.pendingInitialMarkers = saved?.customMarkers ?? [];
@@ -231,6 +250,8 @@ export class ShrineApp {
         const next = this.player.toggleCameraPerspective();
         this.showToast(next === 'third' ? '3rd-Person Camera (C)' : '1st-Person Camera (C)');
       },
+      onTalkNpc: () => this.handleTalkNpc(),
+      onCloseDialogue: () => this.closeNpcDialogue(),
       onSaveProgress: () => {
         this.saveProgress();
         this.showToast('Progress & settings saved locally');
@@ -249,6 +270,8 @@ export class ShrineApp {
       void this.ensureWorldMap().then((m) => m.toggle());
     });
     this.transportPromptEl?.addEventListener('click', () => this.handleTransportToggle());
+    this.npcPromptEl?.addEventListener('click', () => this.handleTalkNpc());
+    document.getElementById('btn-npc-dialogue-close')?.addEventListener('click', () => this.closeNpcDialogue());
 
     // Restore saved settings & position if available (and no explicit URL view override)
     if (saved) {
@@ -369,6 +392,10 @@ export class ShrineApp {
       setCameraPerspective: (p: 'first' | 'third') => this.player.setCameraPerspective(p),
       getCameraPerspective: () => this.player.getCameraPerspective(),
       getWildlifeStats: () => this.wildlife.getSnapshot(),
+      getNpcStats: () => this.npcs.getSnapshot(),
+      talkToNpc: (id?: string) => this.handleTalkNpc(id),
+      closeNpcDialogue: () => this.closeNpcDialogue(),
+      isMobileDevice: () => this.isMobileDevice,
       addCustomMarker: (x: number, z: number, label?: string) => this.worldMap?.addCustomMarker(x, z, label) ?? null,
       getCustomMarkers: () => this.worldMap?.getCustomMarkers() ?? this.pendingInitialMarkers,
       clearCustomMarkers: () => this.worldMap?.clearCustomMarkers(),
@@ -478,9 +505,7 @@ export class ShrineApp {
     onProgress?.(10);
     const params = new URLSearchParams(window.location.search);
     const preferredApi: GraphicsApi = params.get('api') === 'webgpu' ? 'webgpu' : 'webgl2';
-    const isMobile =
-      Math.min(window.innerWidth, window.innerHeight) < 768 ||
-      /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    const isMobile = detectCurrentDeviceIsMobile();
 
     const container = document.getElementById('app') ?? document.body;
     const width = Math.max(1, container.clientWidth || window.innerWidth);
@@ -569,6 +594,27 @@ export class ShrineApp {
     }
   }
 
+  private handleTalkNpc(explicitId?: string): string | null {
+    const exp = this.exploration.getSnapshot();
+    const wild = this.wildlife.getSnapshot();
+    const res = this.npcs.talkToNearest(exp.discoveredCount, wild.observedCount, explicitId);
+    if (!res) return null;
+    if (this.npcDialogueNameEl) this.npcDialogueNameEl.textContent = `${res.npc.name} (${res.npc.settlementName})`;
+    if (this.npcDialogueMetaEl) this.npcDialogueMetaEl.textContent = `${res.npc.titleJp} · ${res.activity}`;
+    if (this.npcDialogueTextEl) this.npcDialogueTextEl.textContent = res.text;
+    this.npcDialogueBoxEl?.classList.remove('hidden');
+    if (res.newlyMet) {
+      this.updateExplorationUI();
+      this.showToast(`Met Inhabitant: ${res.npc.name} (${res.npc.titleJp})`);
+      this.saveProgress();
+    }
+    return res.text;
+  }
+
+  private closeNpcDialogue(): void {
+    this.npcDialogueBoxEl?.classList.add('hidden');
+  }
+
   private saveProgress(): boolean {
     const p = this.player.getPosition();
     return saveGameState({
@@ -578,6 +624,7 @@ export class ShrineApp {
       playerYaw: Number(this.player.getYaw().toFixed(3)),
       discoveredIds: this.exploration.getSnapshot().discoveredIds,
       observedWildlife: this.wildlife.getSnapshot().observedSpecies,
+      metNpcIds: this.npcs.getSnapshot().metNpcIds,
       customMarkers: this.worldMap?.getCustomMarkers() ?? this.pendingInitialMarkers,
       settings: {
         season: this.weather.getSeason(),
@@ -594,6 +641,8 @@ export class ShrineApp {
   private resetProgress(): boolean {
     this.exploration.reset();
     this.wildlife.resetObservations();
+    this.npcs.resetMetNpcs();
+    this.closeNpcDialogue();
     this.worldMap?.clearCustomMarkers();
     this.pendingInitialMarkers = [];
     this.updateExplorationUI();
@@ -604,7 +653,8 @@ export class ShrineApp {
     if (!this.explorationProgressEl) return;
     const s = this.exploration.getSnapshot();
     const w = this.wildlife.getSnapshot();
-    this.explorationProgressEl.innerHTML = `Discovered: <b>${s.discoveredCount}/${s.totalCount}</b> · Wildlife: <b>${w.observedCount}/${w.totalSpecies}</b>`;
+    const n = this.npcs.getSnapshot();
+    this.explorationProgressEl.innerHTML = `Discovered: <b>${s.discoveredCount}/${s.totalCount}</b> · Wildlife: <b>${w.observedCount}/${w.totalSpecies}</b> · NPCs: <b>${n.metCount}/${n.totalNpcs}</b>`;
   }
 
   private showToast(msg: string): void {
@@ -901,6 +951,19 @@ export class ShrineApp {
       this.updateExplorationUI();
       this.showToast(`Observed Wildlife: ${WILDLIFE_SPECIES_CATALOG[newWildlife[0]].name}`);
       this.saveProgress();
+    }
+
+    // Update pooled living settlement inhabitants (NPCs) & interaction prompt
+    this.npcs.update(dt, this.elapsedTime, camPos, wSnap.season, wSnap.activeWeather, wSnap.timeHours);
+    const nearNpc = this.npcs.getNearestInteractable();
+    const dialogueOpen = this.npcDialogueBoxEl ? !this.npcDialogueBoxEl.classList.contains('hidden') : false;
+    if (nearNpc && !activeVeh && !dialogueOpen) {
+      if (this.npcPromptLabelEl) {
+        this.npcPromptLabelEl.textContent = `Talk to ${nearNpc.name} (${nearNpc.titleJp})`;
+      }
+      this.npcPromptEl?.classList.remove('hidden');
+    } else {
+      this.npcPromptEl?.classList.add('hidden');
     }
 
     const atmoState = this.atmosphere.getCurrentState();

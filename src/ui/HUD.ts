@@ -17,6 +17,8 @@ export interface HUDCallbacks {
   onMapToggle?: () => void;
   onTransportToggle?: () => void;
   onPerspectiveToggle?: () => void;
+  onTalkNpc?: () => void;
+  onCloseDialogue?: () => void;
   onSaveProgress?: () => void;
   onResetProgress?: () => void;
 }
@@ -155,6 +157,10 @@ export class HUDController {
     } else if (e.code === 'KeyP' || k === 'p') {
       const visible = this.callbacks.onDiagnosticsToggle();
       this.diagToggle.checked = visible;
+    } else if (e.code === 'KeyT' || k === 't') {
+      this.callbacks.onTalkNpc?.();
+    } else if (e.code === 'Escape') {
+      this.callbacks.onCloseDialogue?.();
     } else if (viewKeys[e.code]) {
       const v = viewKeys[e.code];
       this.setActiveViewpoint(v);

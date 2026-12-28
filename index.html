@@ -234,6 +234,21 @@
         <span id="transport-prompt-label">Ride</span> · <kbd>V</kbd> / Tap
       </button>
 
+      <!-- NPC Conversation Prompt & Contextual Dialogue Card -->
+      <button id="npc-prompt" class="hidden" aria-label="Talk to Inhabitant">
+        <span id="npc-prompt-label">Talk</span> · <kbd>T</kbd> / Tap
+      </button>
+      <div id="npc-dialogue-box" class="hidden" role="dialog" aria-label="Inhabitant Dialogue">
+        <div class="npc-dialogue-head">
+          <div>
+            <strong id="npc-dialogue-name">Hana</strong>
+            <span id="npc-dialogue-meta" class="npc-dialogue-meta">巫女 · working</span>
+          </div>
+          <button id="btn-npc-dialogue-close" aria-label="Close Dialogue">✕</button>
+        </div>
+        <p id="npc-dialogue-text"></p>
+      </div>
+
       <!-- Mobile quick flight / jump / dive / ride / map buttons -->
       <div id="mobile-actions" aria-label="Quick Actions">
         <div id="mobile-fly-alt" class="hidden">

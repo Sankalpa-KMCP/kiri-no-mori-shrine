@@ -57,6 +57,12 @@ import {
   pickGroundSpeciesForHabitat,
   resolveActiveInsectMode,
 } from '../src/world/WildlifeRules';
+import {
+  REGIONAL_NPCS,
+  buildNpcDialogue,
+  evaluateNpcSchedule,
+} from '../src/world/NpcRules';
+import { detectIsMobileDevice } from '../src/utils/Device';
 import { clearGameState, loadGameState, saveGameState } from '../src/utils/SaveSystem';
 import { AdaptiveQualityGovernor } from '../src/graphics/AdaptiveQuality';
 
@@ -399,6 +405,48 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
     expect(resolveActiveInsectMode('summer', 'clear', 20.5)).toBe('firefly');
     expect(resolveActiveInsectMode('summer', 'storm', 20.5)).toBe('none');
     expect(resolveActiveInsectMode('winter', 'clear', 13.0)).toBe('none');
+  });
+
+  it('classifies desktop 1280x720 (including Windows touchscreen laptops) accurately vs mobile devices', () => {
+    expect(
+      detectIsMobileDevice({
+        innerWidth: 1280,
+        innerHeight: 720,
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0',
+        hasCoarsePointer: false,
+        maxTouchPoints: 10,
+      })
+    ).toBe(false);
+    expect(
+      detectIsMobileDevice({
+        innerWidth: 844,
+        innerHeight: 390,
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1',
+        hasCoarsePointer: true,
+        maxTouchPoints: 5,
+      })
+    ).toBe(true);
+  });
+
+  it('evaluates regional NPC daily schedules, weather sheltering, and contextual dialogue', () => {
+    expect(REGIONAL_NPCS.length).toBe(12);
+    expect(evaluateNpcSchedule('merchant', 9.5, 'clear', 'spring', 0.3).activity).toBe('working');
+    expect(evaluateNpcSchedule('villager', 18.5, 'clear', 'autumn', 0.3).activity).toBe('socializing');
+    expect(evaluateNpcSchedule('fisherman', 22.5, 'clear', 'summer', 0.2).activity).toBe('resting');
+    expect(evaluateNpcSchedule('pilgrim', 13.0, 'rain', 'autumn', 0.6).activity).toBe('sheltering');
+    expect(evaluateNpcSchedule('merchant', 14.0, 'storm', 'summer', 0.2).waypointIndex).toBe(3);
+
+    const line = buildNpcDialogue(REGIONAL_NPCS[0], {
+      season: 'spring',
+      weather: 'clear',
+      timeHours: 9.0,
+      activity: 'working',
+      discoveredLandmarks: 5,
+      observedWildlife: 4,
+    });
+    expect(line).toContain('Ohayō gozaimasu');
+    expect(line).toContain('sakura');
+    expect(line).toContain('5 landmarks');
   });
 });
 

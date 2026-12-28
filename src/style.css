@@ -905,3 +905,64 @@ kbd {
   background: rgba(224, 179, 106, 0.32);
   border-color: rgba(224, 179, 106, 0.85);
 }
+
+#npc-prompt {
+  position: fixed;
+  bottom: 146px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(22, 26, 34, 0.86);
+  border: 1px solid rgba(168, 214, 178, 0.55);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  cursor: pointer;
+  z-index: 26;
+}
+
+#npc-dialogue-box {
+  position: fixed;
+  bottom: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, 90vw);
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: rgba(16, 20, 26, 0.90);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(224, 179, 106, 0.45);
+  color: var(--text-primary);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+  z-index: 38;
+}
+
+.npc-dialogue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.npc-dialogue-meta {
+  margin-left: 8px;
+  font-size: 0.72rem;
+  color: rgba(224, 179, 106, 0.88);
+}
+
+#btn-npc-dialogue-close {
+  background: transparent;
+  border: none;
+  color: rgba(255, 246, 234, 0.75);
+  font-size: 0.9rem;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+#npc-dialogue-text {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.48;
+  color: rgba(255, 248, 238, 0.94);
+}
