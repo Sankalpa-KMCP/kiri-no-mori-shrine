@@ -1,6 +1,8 @@
 import * as pc from 'playcanvas';
 import { QualityPreset, TimeOfDay, Vec3Like } from '../types';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
+import { GRAPHICS_PRESETS } from '../graphics/QualityPresets';
+import { createFallbackEnvAtlas, loadHdrEnvAtlas } from '../graphics/HdrLoader';
 import { lerp } from '../utils/Noise';
 
 export interface AtmosphereState {
@@ -168,6 +170,10 @@ export class AtmosphereSystem {
   private weatherLightning = 0;
   private lastBakedCloud = 0.25;
   private lastBakedBucket = -1;
+  private currentQuality: QualityPreset = 'high';
+  private readonly envAtlases: Record<'day' | 'golden' | 'night', pc.Texture>;
+  private activeHdriSlot: 'day' | 'golden' | 'night' = 'golden';
+  private hdriLoadedCount = 0;
 
   constructor(
     private readonly app: pc.Application,
@@ -180,7 +186,7 @@ export class AtmosphereSystem {
 
     this.app.scene.fog.type = pc.FOG_EXP2;
 
-    // Directional Sun/Moon Light
+    // Directional Sun/Moon Light with Cascaded Shadow Maps (CSM)
     this.sunEntity = new pc.Entity('SunLight');
     this.sunEntity.addComponent('light', {
       type: 'directional',
@@ -188,12 +194,41 @@ export class AtmosphereSystem {
       intensity: init.sunIntensity,
       castShadows: true,
       shadowResolution: 2048,
-      shadowDistance: 95,
-      shadowBias: 0.28,
-      normalOffsetBias: 0.055,
+      numCascades: 3,
+      cascadeDistribution: 0.58,
+      shadowDistance: 112,
+      shadowBias: 0.20,
+      normalOffsetBias: 0.04,
+      shadowType: pc.SHADOW_PCF3_32F,
     });
     this.sunEntity.setEulerAngles(...init.sunEuler);
     this.app.root.addChild(this.sunEntity);
+
+    // Physically Based HDRI Environment Lighting (instant fallback + async verified Poly Haven CC0 .hdr upgrade)
+    this.envAtlases = {
+      day: createFallbackEnvAtlas(app.graphicsDevice, registry, 'day'),
+      golden: createFallbackEnvAtlas(app.graphicsDevice, registry, 'golden'),
+      night: createFallbackEnvAtlas(app.graphicsDevice, registry, 'night'),
+    };
+    this.app.scene.envAtlas = this.envAtlases.golden;
+    this.app.scene.skyboxIntensity = 0.92;
+    this.app.scene.exposure = 1.05;
+
+    const hdriFiles: Array<['day' | 'golden' | 'night', string]> = [
+      ['day', '/assets/hdri/day_puresky_1k.hdr'],
+      ['golden', '/assets/hdri/golden_puresky_1k.hdr'],
+      ['night', '/assets/hdri/night_dikhololo_1k.hdr'],
+    ];
+    for (const [slot, url] of hdriFiles) {
+      void loadHdrEnvAtlas(app.graphicsDevice, url, registry).then((atlas) => {
+        if (!atlas) return;
+        this.envAtlases[slot] = atlas;
+        this.hdriLoadedCount++;
+        if (this.activeHdriSlot === slot) {
+          this.app.scene.envAtlas = atlas;
+        }
+      });
+    }
 
     // Sky Dome
     this.skyTex = registry.trackTexture(
@@ -340,16 +375,34 @@ export class AtmosphereSystem {
   }
 
   setQuality(q: QualityPreset): void {
+    this.currentQuality = q;
     if (!this.sunEntity.light) return;
-    if (q === 'high') {
-      this.sunEntity.light.castShadows = true;
-      this.sunEntity.light.shadowResolution = 2048;
-    } else if (q === 'medium') {
-      this.sunEntity.light.castShadows = true;
-      this.sunEntity.light.shadowResolution = 1024;
-    } else {
-      this.sunEntity.light.castShadows = false;
-    }
+    const cfg = GRAPHICS_PRESETS[q] ?? GRAPHICS_PRESETS.high;
+    this.sunEntity.light.castShadows = true;
+    this.sunEntity.light.numCascades = cfg.shadowCascades;
+    this.sunEntity.light.shadowResolution = cfg.shadowResolution;
+    this.sunEntity.light.shadowDistance = cfg.shadowDistance;
+    this.sunEntity.light.shadowType = cfg.shadowPcf5 ? pc.SHADOW_PCF5_32F : pc.SHADOW_PCF3_32F;
+  }
+
+  getLightingStats(): {
+    quality: QualityPreset;
+    hdriLoadedCount: number;
+    activeHdriSlot: 'day' | 'golden' | 'night';
+    shadowCascades: number;
+    shadowResolution: number;
+    exposure: number;
+    skyboxIntensity: number;
+  } {
+    return {
+      quality: this.currentQuality,
+      hdriLoadedCount: this.hdriLoadedCount,
+      activeHdriSlot: this.activeHdriSlot,
+      shadowCascades: this.sunEntity.light?.numCascades ?? 1,
+      shadowResolution: this.sunEntity.light?.shadowResolution ?? 1024,
+      exposure: Number(this.app.scene.exposure.toFixed(2)),
+      skyboxIntensity: Number(this.app.scene.skyboxIntensity.toFixed(2)),
+    };
   }
 
   setUnderwater(underwater: boolean): void {
@@ -371,10 +424,29 @@ export class AtmosphereSystem {
       );
       this.sunEntity.light.intensity = lerp(Math.max(0.25, c.sunIntensity * (1 - overcast * 0.6) + flash), 0.55, uw);
     }
+    // Dynamic day/night HDRI EnvAtlas selection & physically balanced exposure/IBL
+    const h = ((this.timeHours % 24) + 24) % 24;
+    const nextSlot: 'day' | 'golden' | 'night' =
+      h >= 8.5 && h < 15.5 ? 'day' : h >= 5.5 && h < 19.0 ? 'golden' : 'night';
+    if (nextSlot !== this.activeHdriSlot) {
+      this.activeHdriSlot = nextSlot;
+      this.app.scene.envAtlas = this.envAtlases[nextSlot];
+    }
+    const presetCfg = GRAPHICS_PRESETS[this.currentQuality] ?? GRAPHICS_PRESETS.high;
+    const baseIbl = nextSlot === 'day' ? 1.05 : nextSlot === 'golden' ? 0.90 : 0.44;
+    this.app.scene.skyboxIntensity =
+      lerp(baseIbl * (1 - overcast * 0.35), 0.35, uw) * presetCfg.iblIntensityScale;
+    this.app.scene.exposure = lerp(
+      nextSlot === 'night' ? 0.96 : nextSlot === 'golden' ? 1.05 : 1.02,
+      0.92,
+      uw
+    );
+
+    // Keep flat ambient low so the real HDRI EnvAtlas provides directional hemispherical skylight
     this.app.scene.ambientLight = new pc.Color(
-      lerp(c.ambient[0] * (1 - this.weatherRain * 0.2) + flash * 0.12, 0.14, uw),
-      lerp(c.ambient[1] * (1 - this.weatherRain * 0.15) + flash * 0.14, 0.38, uw),
-      lerp(c.ambient[2] + this.weatherSnow * 0.08 + flash * 0.18, 0.44, uw)
+      lerp(c.ambient[0] * 0.48 * (1 - this.weatherRain * 0.2) + flash * 0.12, 0.12, uw),
+      lerp(c.ambient[1] * 0.48 * (1 - this.weatherRain * 0.15) + flash * 0.14, 0.34, uw),
+      lerp(c.ambient[2] * 0.48 + this.weatherSnow * 0.06 + flash * 0.18, 0.40, uw)
     );
     const wFogR = lerp(c.fogColor[0], this.weatherSnow > 0.2 ? 0.78 : 0.36, Math.max(this.weatherRain * 0.65, this.weatherSnow * 0.55));
     const wFogG = lerp(c.fogColor[1], this.weatherSnow > 0.2 ? 0.82 : 0.40, Math.max(this.weatherRain * 0.65, this.weatherSnow * 0.55));

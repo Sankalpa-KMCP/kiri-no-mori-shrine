@@ -22,7 +22,7 @@ export interface WeatherStateSnapshot {
   lightningFlash: number;
 }
 
-export type QualityPreset = 'high' | 'medium' | 'low';
+export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'cinematic';
 
 export type GraphicsApi = 'webgl2' | 'webgpu';
 

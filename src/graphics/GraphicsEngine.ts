@@ -1,6 +1,7 @@
 import * as pc from 'playcanvas';
 import { GraphicsApi, QualityPreset } from '../types';
 import { AdaptiveQualityGovernor } from './AdaptiveQuality';
+import { GRAPHICS_PRESETS } from './QualityPresets';
 
 export interface GraphicsEngineOptions {
   canvas: HTMLCanvasElement;
@@ -62,7 +63,13 @@ export class GraphicsEngine {
         this.cameraFrame.rendering.toneMapping = pc.TONEMAP_ACES;
         this.cameraFrame.bloom.intensity = this.bloomIntensity;
         this.cameraFrame.bloom.blurLevel = 6;
-        this.cameraFrame.update();
+        this.cameraFrame.bloom.threshold = 1.15;
+        this.cameraFrame.ssao.radius = 3.2;
+        this.cameraFrame.ssao.power = 2.0;
+        this.cameraFrame.ssao.minAngle = 10;
+        this.cameraFrame.ssao.blurEnabled = true;
+        this.cameraFrame.grading.brightness = 1.0;
+        this.applyCameraFramePreset('high');
       } catch {
         this.cameraFrame = null;
       }
@@ -108,23 +115,36 @@ export class GraphicsEngine {
 
   setQuality(quality: QualityPreset): void {
     this.quality = quality;
-    if (quality === 'high') {
-      this.adaptive.setScale(1.0);
-      this.setBloomEnabled(true);
-    } else if (quality === 'medium') {
-      this.adaptive.setScale(0.85);
-      this.setBloomEnabled(true);
-    } else {
-      this.adaptive.setScale(0.72);
-      this.setBloomEnabled(false);
-    }
+    const cfg = GRAPHICS_PRESETS[quality] ?? GRAPHICS_PRESETS.high;
+    this.adaptive.setScale(Math.min(1.0, cfg.renderScale));
+    this.bloomEnabled = cfg.bloomScale > 0;
+    this.applyCameraFramePreset(quality);
     this.applyResolution();
+  }
+
+  private applyCameraFramePreset(quality: QualityPreset): void {
+    if (!this.cameraFrame) return;
+    const cfg = GRAPHICS_PRESETS[quality] ?? GRAPHICS_PRESETS.high;
+    this.cameraFrame.rendering.samples = cfg.msaaSamples;
+    this.cameraFrame.rendering.toneMapping = pc.TONEMAP_ACES;
+    this.cameraFrame.bloom.threshold = cfg.bloomThreshold;
+    this.cameraFrame.bloom.intensity = this.bloomEnabled ? this.bloomIntensity * cfg.bloomScale : 0;
+    this.cameraFrame.ssao.type = cfg.ssaoEnabled ? pc.SSAOTYPE_LIGHTING : pc.SSAOTYPE_NONE;
+    this.cameraFrame.ssao.intensity = cfg.ssaoIntensity;
+    this.cameraFrame.ssao.samples = cfg.ssaoSamples;
+    this.cameraFrame.ssao.scale = cfg.ssaoScale;
+    this.cameraFrame.grading.enabled = cfg.gradingEnabled;
+    this.cameraFrame.grading.brightness = 1.0;
+    this.cameraFrame.grading.contrast = cfg.gradingContrast;
+    this.cameraFrame.grading.saturation = cfg.gradingSaturation;
+    this.cameraFrame.update();
   }
 
   setBloomEnabled(enabled: boolean): void {
     this.bloomEnabled = enabled;
     if (this.cameraFrame) {
-      this.cameraFrame.bloom.intensity = enabled ? this.bloomIntensity : 0;
+      const cfg = GRAPHICS_PRESETS[this.quality] ?? GRAPHICS_PRESETS.high;
+      this.cameraFrame.bloom.intensity = enabled ? this.bloomIntensity * Math.max(0.5, cfg.bloomScale) : 0;
       this.cameraFrame.update();
     }
   }
@@ -136,7 +156,8 @@ export class GraphicsEngine {
   setBloomStrength(intensity: number): void {
     this.bloomIntensity = intensity;
     if (this.cameraFrame && this.bloomEnabled) {
-      this.cameraFrame.bloom.intensity = intensity;
+      const cfg = GRAPHICS_PRESETS[this.quality] ?? GRAPHICS_PRESETS.high;
+      this.cameraFrame.bloom.intensity = intensity * cfg.bloomScale;
       this.cameraFrame.update();
     }
   }
@@ -156,7 +177,10 @@ export class GraphicsEngine {
   }
 
   private applyResolution(): void {
-    const scale = this.adaptive.getScale();
+    const cfg = GRAPHICS_PRESETS[this.quality] ?? GRAPHICS_PRESETS.high;
+    const scale = this.quality === 'cinematic' && !this.adaptive.isEnabled()
+      ? cfg.renderScale
+      : this.adaptive.getScale();
     const w = Math.max(320, Math.round(this.baseWidth * scale));
     const h = Math.max(180, Math.round(this.baseHeight * scale));
     this.app.setCanvasFillMode(pc.FILLMODE_NONE, this.baseWidth, this.baseHeight);
