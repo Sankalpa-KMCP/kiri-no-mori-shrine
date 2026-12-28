@@ -65,6 +65,8 @@ import {
 import { detectIsMobileDevice } from '../src/utils/Device';
 import { clearGameState, loadGameState, saveGameState } from '../src/utils/SaveSystem';
 import { AdaptiveQualityGovernor } from '../src/graphics/AdaptiveQuality';
+import { ALL_QUALITY_PRESETS, GRAPHICS_PRESETS, resolveQualityPreset } from '../src/graphics/QualityPresets';
+import { parseRadianceHdr } from '../src/graphics/HdrLoader';
 
 describe('Noise utilities', () => {
   it('produces deterministic PRNG sequences', () => {
@@ -447,6 +449,30 @@ describe('ChunkGenerator (deterministic LOD terrain, stitching & colliders)', ()
     expect(line).toContain('Ohayō gozaimasu');
     expect(line).toContain('sakura');
     expect(line).toContain('5 landmarks');
+  });
+
+  it('defines 5 scalable graphics presets and parses Radiance HDR buffers cleanly', () => {
+    expect(ALL_QUALITY_PRESETS).toEqual(['low', 'medium', 'high', 'ultra', 'cinematic']);
+    expect(GRAPHICS_PRESETS.low.shadowCascades).toBe(1);
+    expect(GRAPHICS_PRESETS.high.shadowCascades).toBe(3);
+    expect(GRAPHICS_PRESETS.ultra.shadowCascades).toBe(4);
+    expect(GRAPHICS_PRESETS.cinematic.shadowResolution).toBe(4096);
+    expect(GRAPHICS_PRESETS.high.ssaoEnabled).toBe(true);
+    expect(GRAPHICS_PRESETS.low.ssaoEnabled).toBe(false);
+    expect(resolveQualityPreset('ultra')).toBe('ultra');
+    expect(resolveQualityPreset('unknown')).toBe('high');
+
+    // Minimal valid uncompressed 2x1 Radiance HDR buffer
+    const header = '#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n';
+    const bytes = new Uint8Array(header.length + 8);
+    for (let i = 0; i < header.length; i++) bytes[i] = header.charCodeAt(i);
+    bytes.set([128, 64, 32, 128, 200, 180, 160, 129], header.length);
+    const parsed = parseRadianceHdr(bytes.buffer);
+    expect(parsed.width).toBe(2);
+    expect(parsed.height).toBe(1);
+    expect(parsed.rgbeData.length).toBe(8);
+    expect(parsed.rgbeData[0]).toBe(128);
+    expect(parsed.rgbeData[4]).toBe(200);
   });
 });
 

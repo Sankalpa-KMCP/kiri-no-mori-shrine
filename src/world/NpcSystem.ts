@@ -30,6 +30,7 @@ interface PooledNpcEntity {
   rightArm: pc.Entity;
   leftLeg: pc.Entity;
   rightLeg: pc.Entity;
+  contactShadow: pc.Entity;
   coatMat: pc.StandardMaterial;
   trimMat: pc.StandardMaterial;
   x: number;
@@ -77,6 +78,7 @@ export class NpcSystem {
   private readonly skinMat: pc.StandardMaterial;
   private readonly hatMat: pc.StandardMaterial;
   private readonly staffMat: pc.StandardMaterial;
+  private readonly contactShadowMat: pc.StandardMaterial;
   private frameCounter = 0;
   private nearestInfo: NpcInteractionInfo | null = null;
   private lastCtx: NpcDialogueContext = {
@@ -116,6 +118,14 @@ export class NpcSystem {
     this.skinMat = mkMat(0.91, 0.78, 0.66, 0.14);
     this.hatMat = mkMat(0.76, 0.64, 0.42, 0.12);
     this.staffMat = mkMat(0.42, 0.30, 0.18, 0.15);
+
+    this.contactShadowMat = registry.trackMaterial(new pc.StandardMaterial());
+    this.contactShadowMat.diffuse = new pc.Color(0.04, 0.05, 0.06);
+    this.contactShadowMat.useLighting = false;
+    this.contactShadowMat.opacity = 0.34;
+    this.contactShadowMat.blendType = pc.BLEND_NORMAL;
+    this.contactShadowMat.depthWrite = false;
+    this.contactShadowMat.update();
 
     const poolCount = isMobile ? NPC_POOL_MOBILE : NPC_POOL_DESKTOP;
     for (let i = 0; i < poolCount; i++) {
@@ -185,6 +195,11 @@ export class NpcSystem {
     rightLeg.setLocalPosition(0.12, 0.34, 0);
     rightLeg.setLocalScale(0.14, 0.68, 0.14);
 
+    const contactShadow = new pc.Entity('ContactShadow');
+    contactShadow.addComponent('render', { type: 'cylinder', material: this.contactShadowMat, castShadows: false, receiveShadows: false });
+    contactShadow.setLocalPosition(0, 0.025, 0);
+    contactShadow.setLocalScale(0.72, 0.015, 0.72);
+
     root.addChild(torso);
     root.addChild(trim);
     root.addChild(head);
@@ -194,6 +209,7 @@ export class NpcSystem {
     root.addChild(rightArm);
     root.addChild(leftLeg);
     root.addChild(rightLeg);
+    root.addChild(contactShadow);
 
     const wp0 = def.waypoints[0];
     const y0 = getWalkHeight(wp0.x, wp0.z);
@@ -213,6 +229,7 @@ export class NpcSystem {
       rightArm,
       leftLeg,
       rightLeg,
+      contactShadow,
       coatMat,
       trimMat,
       x: wp0.x,
@@ -244,6 +261,12 @@ export class NpcSystem {
 
   resetMetNpcs(): void {
     this.metNpcs.clear();
+  }
+
+  setContactShadowsEnabled(enabled: boolean): void {
+    for (const s of this.pool) {
+      s.contactShadow.enabled = enabled;
+    }
   }
 
   getNearestInteractable(): NpcInteractionInfo | null {

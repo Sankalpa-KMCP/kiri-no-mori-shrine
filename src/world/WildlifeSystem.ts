@@ -29,6 +29,7 @@ interface PooledGroundAnimal {
   body: pc.Entity;
   head: pc.Entity;
   legs: pc.Entity[];
+  contactShadow: pc.Entity;
   x: number;
   y: number;
   z: number;
@@ -89,6 +90,7 @@ export class WildlifeSystem {
   private readonly root: pc.Entity;
   private readonly groundPool: PooledGroundAnimal[] = [];
   private readonly speciesMats: Record<'deer' | 'fox' | 'macaque' | 'rabbit', pc.StandardMaterial>;
+  private readonly contactShadowMat: pc.StandardMaterial;
 
   // Instanced flocking birds (1 draw call)
   private readonly birds: BirdAgent[] = [];
@@ -151,6 +153,14 @@ export class WildlifeSystem {
       macaque: mkMat(0.46, 0.41, 0.37),
       rabbit: mkMat(0.84, 0.80, 0.74),
     };
+
+    this.contactShadowMat = registry.trackMaterial(new pc.StandardMaterial());
+    this.contactShadowMat.diffuse = new pc.Color(0.04, 0.05, 0.06);
+    this.contactShadowMat.useLighting = false;
+    this.contactShadowMat.opacity = 0.30;
+    this.contactShadowMat.blendType = pc.BLEND_NORMAL;
+    this.contactShadowMat.depthWrite = false;
+    this.contactShadowMat.update();
 
     // 1. Pre-allocate pooled ground animals (zero runtime entity creation)
     const groundCount = isMobile ? GROUND_POOL_MOBILE : GROUND_POOL_DESKTOP;
@@ -287,6 +297,12 @@ export class WildlifeSystem {
       legs.push(leg);
     }
 
+    const contactShadow = new pc.Entity('ContactShadow');
+    contactShadow.addComponent('render', { type: 'cylinder', material: this.contactShadowMat, castShadows: false, receiveShadows: false });
+    contactShadow.setLocalPosition(0, 0.02, 0);
+    contactShadow.setLocalScale(0.75, 0.015, 1.15);
+    root.addChild(contactShadow);
+
     const animal: PooledGroundAnimal = {
       id,
       species,
@@ -295,6 +311,7 @@ export class WildlifeSystem {
       body,
       head,
       legs,
+      contactShadow,
       x: 0,
       y: 0,
       z: 0,
@@ -347,6 +364,12 @@ export class WildlifeSystem {
 
   resetObservations(): void {
     this.observed.clear();
+  }
+
+  setContactShadowsEnabled(enabled: boolean): void {
+    for (const a of this.groundPool) {
+      a.contactShadow.enabled = enabled;
+    }
   }
 
   getSnapshot(): WildlifeSnapshot {

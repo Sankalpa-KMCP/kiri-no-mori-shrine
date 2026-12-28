@@ -10,6 +10,7 @@ import {
   WorldAreaKm2,
 } from '../types';
 import { GraphicsEngine } from '../graphics/GraphicsEngine';
+import { GRAPHICS_PRESETS, resolveQualityPreset } from '../graphics/QualityPresets';
 import { ResourceRegistry } from '../graphics/ResourceRegistry';
 import { DiagnosticsTracker } from '../graphics/Diagnostics';
 import { updateGlobalWindUniform } from '../graphics/WindMaterial';
@@ -393,6 +394,7 @@ export class ShrineApp {
       getCameraPerspective: () => this.player.getCameraPerspective(),
       getWildlifeStats: () => this.wildlife.getSnapshot(),
       getNpcStats: () => this.npcs.getSnapshot(),
+      getLightingStats: () => this.atmosphere.getLightingStats(),
       talkToNpc: (id?: string) => this.handleTalkNpc(id),
       closeNpcDialogue: () => this.closeNpcDialogue(),
       isMobileDevice: () => this.isMobileDevice,
@@ -444,6 +446,13 @@ export class ShrineApp {
         };
       },
     };
+
+    const qualityParam = params.get('quality');
+    if (qualityParam) {
+      const q = resolveQualityPreset(qualityParam);
+      this.setQuality(q);
+      this.hud.setActiveQuality(q);
+    }
 
     // Prime initial streaming cells around starting position
     const initPos = this.player.getPosition();
@@ -665,9 +674,13 @@ export class ShrineApp {
   }
 
   private setQuality(q: QualityPreset): void {
-    this.currentQuality = q;
-    this.graphics.setQuality(q);
-    this.atmosphere.setQuality(q);
+    const resolved = resolveQualityPreset(q);
+    this.currentQuality = resolved;
+    const cfg = GRAPHICS_PRESETS[resolved];
+    this.graphics.setQuality(resolved);
+    this.atmosphere.setQuality(resolved);
+    this.npcs.setContactShadowsEnabled(cfg.contactShadows);
+    this.wildlife.setContactShadowsEnabled(cfg.contactShadows);
     this.hud.setBloomChecked(this.graphics.isBloomEnabled());
   }
 
